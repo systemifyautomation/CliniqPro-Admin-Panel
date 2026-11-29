@@ -1,0 +1,87 @@
+.crm-load-state {
+  margin: -12px 0 20px;
+  color: #597066;
+  font-size: 13px;
+}
+
+.app-shell { display: grid; min-height: 100vh; grid-template-columns: 244px minmax(0, 1fr); background: #f4f8f6; }
+.app-sidebar { display: flex; position: sticky; top: 0; height: 100vh; flex-direction: column; gap: 34px; padding: 28px 16px; background: #102f25; color: #d9ebe3; }
+.app-brand { display: flex; align-items: center; gap: 9px; padding: 0 10px; color: #fff; font-size: 19px; font-weight: 800; }
+.app-brand span { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 8px; background: #fff url("/assets/icons/favicon.svg") center / contain no-repeat; font-size: 0; }
+.app-sidebar nav { display: grid; gap: 5px; }
+.app-sidebar nav button { padding: 11px 12px; border: 0; border-radius: 8px; background: transparent; color: #b5ccc2; font: 700 13px/1 inherit; text-align: left; cursor: pointer; }
+.app-sidebar nav button:hover, .app-sidebar nav button.active { background: #1d4b3b; color: #fff; }
+.app-user { display: flex; align-items: center; gap: 10px; margin-top: auto; padding: 12px 10px 0; border-top: 1px solid rgba(255,255,255,.13); }
+.app-avatar { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; overflow: hidden; border: 0; border-radius: 50%; background: #c8fad6; color: #087443; font: 800 10px/1 inherit; cursor: pointer; }
+.app-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.app-user strong, .app-user span { display: block; }.app-user strong { font-size: 11px; }.app-user span { margin-top: 3px; color: #9db8ac; font-size: 10px; }
+.app-signout { margin-top: 8px; padding: 0; border: 0; background: transparent; color: #c8fad6; font: 700 10px/1 inherit; cursor: pointer; }
+.auth-page { display: grid; min-height: 100vh; place-items: center; padding: 24px; background: linear-gradient(135deg, #f4f8f6, #e4f5ed); color: #18352b; }.auth-card { display: grid; width: min(100%, 440px); gap: 28px; padding: 34px; border: 1px solid #d8e8df; border-radius: 16px; background: #fff; box-shadow: 0 20px 50px rgba(19, 68, 51, .12); }.auth-card h1 { margin: 8px 0; font: 700 38px/1.1 Georgia, serif; }.auth-card p { margin: 0; color: #597066; line-height: 1.55; }.auth-card form { display: grid; gap: 16px; }.auth-card label { display: grid; gap: 7px; color: #29483c; font-size: 12px; font-weight: 800; }.auth-card input { width: 100%; padding: 12px; border: 1px solid #cfe0d7; border-radius: 8px; color: #203a30; font: inherit; }.auth-card .btn { border: 0; cursor: pointer; }.auth-card .btn:disabled { cursor: not-allowed; opacity: .6; }.auth-notice { padding: 10px; border-radius: 8px; background: #f1f8f4; color: #205b46 !important; font-size: 13px; }
+.workspace-panel { max-width: 760px; padding: 28px; border: 1px solid #d8e8df; border-radius: 14px; background: #fff; }.workspace-panel h1 { margin: 10px 0; font: 700 38px/1.1 Georgia, serif; }.workspace-panel p { max-width: 610px; color: #597066; line-height: 1.65; }.workspace-panel label { display: grid; gap: 7px; margin: 25px 0 14px; color: #29483c; font-size: 12px; font-weight: 800; }.workspace-panel textarea { width: 100%; resize: vertical; padding: 12px; border: 1px solid #cfe0d7; border-radius: 8px; color: #203a30; font: inherit; }.workspace-panel .btn { border: 0; cursor: pointer; }.workspace-panel .btn:disabled { cursor: not-allowed; opacity: .55; }
+
+.crm-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 22px 0;
+}
+
+.crm-detail-actions .btn {
+  padding: 10px 14px;
+  box-shadow: none;
+}
+
+.crm-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 22px 0;
+}
+
+.crm-detail-field {
+  min-width: 0;
+  padding: 14px;
+  border-radius: 9px;
+  background: #f4f8f6;
+}
+
+.crm-detail-field dt {
+  color: #637b70;
+  font-size: 11px;
+}
+
+.crm-detail-field dd {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+  color: #18352b;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.crm-detail-field a {
+  color: #087443;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.crm-description {
+  margin-top: 26px;
+  padding-top: 20px;
+  border-top: 1px solid #e2ece6;
+}
+
+.crm-description h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.crm-description p {
+  line-height: 1.6;
+}
+
+@media (max-width: 760px) {
+  .app-shell { grid-template-columns: 1fr; }.app-sidebar { position: static; height: auto; gap: 16px; padding: 16px; }.app-sidebar nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }.app-user { display: none; }
+  .crm-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}

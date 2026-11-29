@@ -1,7 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import App from "./App";
+import App from "./AuthApp";
 import "./styles/index.css";
-import "./styles/operations.css";
+import "./styles/crm.css";
+import "./styles/webhook.css";
 
 createRoot(document.getElementById("root")).render(<StrictMode><App /></StrictMode>);

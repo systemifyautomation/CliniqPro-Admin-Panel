@@ -1,0 +1,19 @@
+[
+  {"slug": "agadir", "name": "Agadir", "intro": "Retrouvez des cabinets médicaux référencés à Agadir. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."},
+  {"slug": "beni-mellal", "name": "Béni Mellal", "intro": "Retrouvez des cabinets médicaux référencés à Béni Mellal. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."},
+  {"slug": "casablanca", "name": "Casablanca", "intro": "Retrouvez des cabinets médicaux référencés à Casablanca. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."},
+  {"slug": "el-jadida", "name": "El Jadida", "intro": "Retrouvez des cabinets médicaux référencés à El Jadida. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."},
+  {"slug": "fes", "name": "Fès", "intro": "Retrouvez des cabinets médicaux référencés à Fès. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."},
+  {"slug": "kenitra", "name": "Kénitra", "intro": "Retrouvez des cabinets médicaux référencés à Kénitra. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."},
+  {"slug": "marrakech", "name": "Marrakech", "intro": "Retrouvez des cabinets médicaux référencés à Marrakech. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."},
+  {"slug": "meknes", "name": "Meknès", "intro": "Retrouvez des cabinets médicaux référencés à Meknès. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."},
+  {"slug": "mohammedia", "name": "Mohammedia", "intro": "Retrouvez des cabinets médicaux référencés à Mohammedia. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."},
+  {"slug": "nador", "name": "Nador", "intro": "Retrouvez des cabinets médicaux référencés à Nador. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."},
+  {"slug": "oujda", "name": "Oujda", "intro": "Retrouvez des cabinets médicaux référencés à Oujda. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."},
+  {"slug": "rabat", "name": "Rabat", "intro": "Retrouvez des cabinets médicaux référencés à Rabat. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."},
+  {"slug": "safi", "name": "Safi", "intro": "Retrouvez des cabinets médicaux référencés à Safi. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."},
+  {"slug": "sale", "name": "Salé", "intro": "Retrouvez des cabinets médicaux référencés à Salé. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."},
+  {"slug": "settat", "name": "Settat", "intro": "Retrouvez des cabinets médicaux référencés à Settat. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."},
+  {"slug": "tanger", "name": "Tanger", "intro": "Retrouvez des cabinets médicaux référencés à Tanger. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."},
+  {"slug": "tetouan", "name": "Tétouan", "intro": "Retrouvez des cabinets médicaux référencés à Tétouan. Vérifiez directement auprès du cabinet les horaires, les services et les modalités de consultation."}
+]

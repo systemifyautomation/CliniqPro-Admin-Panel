@@ -1,0 +1,19 @@
+[
+  {"slug": "allergologie", "name": "Allergologie", "intro": "Cette page rassemble les cabinets d’allergologie référencés. Les informations publiées sont à confirmer directement avec chaque praticien."},
+  {"slug": "cardiologie", "name": "Cardiologie", "intro": "Cette page rassemble les cabinets de cardiologie référencés. Les informations publiées sont à confirmer directement avec chaque praticien."},
+  {"slug": "dermatologie", "name": "Dermatologie", "intro": "Cette page rassemble les cabinets de dermatologie référencés. Les informations publiées sont à confirmer directement avec chaque praticien."},
+  {"slug": "dentiste", "name": "Chirurgie dentaire", "intro": "Cette page rassemble les cabinets dentaires référencés. Les informations publiées sont à confirmer directement avec chaque praticien."},
+  {"slug": "endocrinologie", "name": "Endocrinologie", "intro": "Cette page rassemble les cabinets d’endocrinologie référencés. Les informations publiées sont à confirmer directement avec chaque praticien."},
+  {"slug": "gastro-enterologie", "name": "Gastro-entérologie", "intro": "Cette page rassemble les cabinets de gastro-entérologie référencés. Les informations publiées sont à confirmer directement avec chaque praticien."},
+  {"slug": "gynecologie", "name": "Gynécologie", "intro": "Cette page rassemble les cabinets de gynécologie référencés. Les informations publiées sont à confirmer directement avec chaque praticien."},
+  {"slug": "medecine-generale", "name": "Médecine générale", "intro": "Cette page rassemble les cabinets de médecine générale référencés. Les informations publiées sont à confirmer directement avec chaque praticien."},
+  {"slug": "neurologie", "name": "Neurologie", "intro": "Cette page rassemble les cabinets de neurologie référencés. Les informations publiées sont à confirmer directement avec chaque praticien."},
+  {"slug": "ophtalmologie", "name": "Ophtalmologie", "intro": "Cette page rassemble les cabinets d’ophtalmologie référencés. Les informations publiées sont à confirmer directement avec chaque praticien."},
+  {"slug": "orl", "name": "ORL", "intro": "Cette page rassemble les cabinets ORL référencés. Les informations publiées sont à confirmer directement avec chaque praticien."},
+  {"slug": "pediatrie", "name": "Pédiatrie", "intro": "Cette page rassemble les cabinets de pédiatrie référencés. Les informations publiées sont à confirmer directement avec chaque praticien."},
+  {"slug": "pneumologie", "name": "Pneumologie", "intro": "Cette page rassemble les cabinets de pneumologie référencés. Les informations publiées sont à confirmer directement avec chaque praticien."},
+  {"slug": "psychiatrie", "name": "Psychiatrie", "intro": "Cette page rassemble les cabinets de psychiatrie référencés. Les informations publiées sont à confirmer directement avec chaque praticien."},
+  {"slug": "radiologie", "name": "Radiologie", "intro": "Cette page rassemble les cabinets de radiologie référencés. Les informations publiées sont à confirmer directement avec chaque praticien."},
+  {"slug": "rhumatologie", "name": "Rhumatologie", "intro": "Cette page rassemble les cabinets de rhumatologie référencés. Les informations publiées sont à confirmer directement avec chaque praticien."},
+  {"slug": "urologie", "name": "Urologie", "intro": "Cette page rassemble les cabinets d’urologie référencés. Les informations publiées sont à confirmer directement avec chaque praticien."}
+]
