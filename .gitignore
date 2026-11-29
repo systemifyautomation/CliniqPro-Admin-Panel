@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.env*
+!.env.example
+data/directory-overrides.json
+public/uploads/directory/*
+!public/uploads/directory/.gitkeep
