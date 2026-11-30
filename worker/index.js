@@ -178,16 +178,16 @@ function placeList(payload) {
 }
 
 function queryNumber(value, fallback, maximum) { const parsed = Number.parseInt(value || "", 10); return Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, maximum) : fallback; }
-function practiceTable(env) { const table = env.SUPABASE_PRACTICES_TABLE || "practices"; if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) throw new Error("SUPABASE_PRACTICES_TABLE is invalid."); return table; }
+function prospectTable(env) { const table = env.SUPABASE_PROSPECTS_TABLE || env.SUPABASE_PRACTICES_TABLE || "prospects"; if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) throw new Error("SUPABASE_PROSPECTS_TABLE is invalid."); return table; }
 function searchTerm(value) { return (value || "").trim().replace(/[^\p{L}\p{N}\s.'-]/gu, "").slice(0, 100); }
-async function supabasePractices(env, requestUrl) {
+async function supabasePractices(env, requestUrl, teamId) {
   const page = queryNumber(requestUrl.searchParams.get("page"), 1, 100000); const pageSize = queryNumber(requestUrl.searchParams.get("pageSize"), 25, 100);
-  const params = new URLSearchParams({ select: "*", order: "business_name.asc", limit: String(pageSize), offset: String((page - 1) * pageSize) });
+  const params = new URLSearchParams({ select: "*", order: "business_name.asc", limit: String(pageSize), offset: String((page - 1) * pageSize), team_id: `eq.${teamId}` });
   const query = searchTerm(requestUrl.searchParams.get("q")); const status = searchTerm(requestUrl.searchParams.get("status"));
   if (query) params.set("or", `(business_name.ilike.*${query}*,city_slug.ilike.*${query}*,specialty_slug.ilike.*${query}*)`);
   if (status) params.set("status", `eq.${status}`);
   const url = env.SUPABASE_URL?.trim().replace(/\/$/, ""); const key = env.SUPABASE_SECRET_KEY?.trim(); if (!url || !key) throw new Error("Prospect data is temporarily unavailable.");
-  const response = await fetch(`${url}/rest/v1/${practiceTable(env)}?${params}`, { headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: "application/json", Prefer: "count=exact" } });
+  const response = await fetch(`${url}/rest/v1/${prospectTable(env)}?${params}`, { headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: "application/json", Prefer: "count=exact" } });
   const places = await response.json().catch(() => []); if (!response.ok) throw new Error("Could not load prospects from Supabase.");
   const total = Number.parseInt((response.headers.get("Content-Range") || "").split("/")[1], 10);
   return { places: Array.isArray(places) ? places : [], total: Number.isFinite(total) ? total : 0, page, pageSize };
@@ -331,7 +331,11 @@ export default {
       }
 
       if (path === "/__directory-admin/places" && request.method === "GET") {
-        return withCookies(json(await supabasePractices(env, url)), session.cookies);
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
+        if (!activeTeamId) return withCookies(json({ places: [], total: 0, page: 1, pageSize: queryNumber(url.searchParams.get("pageSize"), 25, 100) }), session.cookies);
+        return withCookies(json(await supabasePractices(env, url, activeTeamId)), session.cookies);
       }
 
       return json({ error: "Not found." }, 404);

@@ -9,6 +9,9 @@ const uploadDirectory = join(root, "public", "uploads", "directory");
 const editableFields = new Set(["business_name", "address", "phone", "whatsapp_phone", "website", "google_maps_url", "description", "hours", "services", "languages", "image_url", "city_slug", "specialty_slug", "last_verified"]);
 const sessions = new Map();
 const magicLinkRequests = new Map();
+// Keep the historical local helper compatible while using the production
+// prospects table name by default.
+process.env.SUPABASE_PRACTICES_TABLE ||= process.env.SUPABASE_PROSPECTS_TABLE || "prospects";
 
 async function requestJson(request) { const chunks = []; for await (const chunk of request) chunks.push(chunk); return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); }
 function send(response, status, data) { response.statusCode = status; response.setHeader("Content-Type", "application/json; charset=utf-8"); response.end(JSON.stringify(data)); }

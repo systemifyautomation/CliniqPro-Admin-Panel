@@ -1,7 +1,7 @@
 -- One workflow record per prospect. This migration assumes the Supabase
--- practice table is public.practices and its stable identifier is practice_id.
+-- Prospect table is public.prospects and its stable identifier is practice_id.
 create table if not exists public.prospect_workflows (
-  practice_id text primary key references public.practices(practice_id) on delete cascade,
+  practice_id text primary key references public.prospects(practice_id) on delete cascade,
   status text not null default 'To contact' check (char_length(status) between 1 and 120),
   next_follow_up_at timestamptz,
   follow_up_note text,
