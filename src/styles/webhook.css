@@ -35,6 +35,7 @@
 
 .crm-stage-picker { margin: 16px 0 18px; padding: 0; border: 0; }.crm-stage-picker legend { margin-bottom: 9px; color: #29483c; font-size: 12px; font-weight: 800; }.crm-stage-picker > div { display: flex; flex-wrap: wrap; gap: 8px; }.crm-stage-picker button { padding: 9px 12px; border: 1px solid #b9d6c7; border-radius: 7px; background: #fff; color: #29483c; font: 700 12px/1 inherit; cursor: pointer; }.crm-stage-picker button.selected, .crm-stage-picker button:hover { border-color: #087443; background: #087443; color: #fff; }
 .crm-prospect-location { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 14px; margin: 0 0 16px; }.crm-prospect-location p { min-width: 0; margin: 0; color: #637b70; }.crm-prospect-location .btn { flex: 0 0 auto; padding: 10px 14px; box-shadow: none; }
+.crm-detail { display: flex; flex-direction: column; }.crm-detail > h2 { order: 1; }.crm-prospect-location { order: 2; }.crm-stage-picker { order: 3; margin: -2px 0 22px; }.crm-detail-actions { order: 4; }.crm-detail-grid { order: 5; }.crm-description { order: 6; }
 
 .crm-detail-grid {
   display: grid;
@@ -68,6 +69,8 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+.crm-detail-field:has(.crm-review-list) { grid-column: 1 / -1; }.crm-review-list { display: grid; gap: 10px; }.crm-review-list article { padding: 11px 12px; border: 1px solid #d8e8df; border-radius: 8px; background: #fff; }.crm-review-list header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }.crm-review-list header strong { font-size: 12px; }.crm-review-list header span { flex: 0 0 auto; color: #087443; font-size: 12px; font-weight: 800; }.crm-review-list p { margin: 7px 0 0; white-space: pre-wrap; color: #385447; font-size: 12px; font-weight: 400; line-height: 1.55; }.crm-review-list small { display: block; margin-top: 7px; color: #71867b; font-size: 11px; font-weight: 600; }
 
 .crm-description {
   margin-top: 26px;
