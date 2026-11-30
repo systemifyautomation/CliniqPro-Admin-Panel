@@ -1,6 +1,7 @@
 create table if not exists public.teams (
   id uuid primary key default gen_random_uuid(),
   name text not null check (char_length(trim(name)) between 1 and 120),
+  stage_definitions jsonb not null default '[]'::jsonb check (jsonb_typeof(stage_definitions) = 'array'),
   created_by uuid not null references auth.users(id) on delete restrict,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

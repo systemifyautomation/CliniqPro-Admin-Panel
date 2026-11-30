@@ -28,7 +28,7 @@ begin
 end;
 $$;
 
-create index if not exists prospects_team_id_idx on public.prospects (team_id, business_name);
+create index if not exists prospects_team_id_idx on public.prospects (team_id, title);
 create index if not exists prospects_team_created_by_idx on public.prospects (team_id, created_by) where created_by is not null;
 
 alter table public.prospects
@@ -41,10 +41,10 @@ alter table public.prospect_workflows
 update public.prospect_workflows workflow
 set team_id = practice.team_id
 from public.prospects practice
-where practice.practice_id = workflow.practice_id
+where practice.id = workflow.prospect_id
   and workflow.team_id is null;
 
-create index if not exists prospect_workflows_team_id_idx on public.prospect_workflows (team_id, status);
+create index if not exists prospect_workflows_team_id_idx on public.prospect_workflows (team_id);
 
 alter table public.prospect_workflows
   add constraint prospect_workflows_workspace_required

@@ -4,40 +4,119 @@ import LoadingIndicator from "./components/LoadingIndicator";
 import NavigationIcon from "./components/NavigationIcon";
 import SettingsPanel from "./components/SettingsPanel";
 import TemplatePanel from "./components/TemplatePanel";
-
-const defaultStages = ["To contact", "Follow-up", "Replied", "Demo", "Client"];
+import { scrapeCountries, scrapeLocations } from "./data/scrapeLocations";
+const defaultStageNames = ["To contact", "Follow-up", "Replied", "Demo", "Client"];
 const navigation = [
-  { id: "prospects", label: "Prospects", path: "/prospects", icon: "prospects" },
-  { id: "clients", label: "Clients", path: "/clients", icon: "clients" },
-  { id: "scrapes", label: "Scrapes", path: "/scrapes", icon: "scrapes" },
-  { id: "email", label: "Email templates", path: "/email-templates", icon: "email" },
-  { id: "whatsapp", label: "WhatsApp templates", path: "/whatsapp-templates", icon: "whatsapp" },
-  { id: "settings", label: "Settings", path: "/settings", icon: "settings" },
+    { id: "prospects", label: "Prospects", path: "/prospects", icon: "prospects" },
+    { id: "clients", label: "Clients", path: "/clients", icon: "clients" },
+    { id: "scrapes", label: "Scrapes", path: "/scrapes", icon: "scrapes" },
+    { id: "email", label: "Email templates", path: "/email-templates", icon: "email" },
+    { id: "whatsapp", label: "WhatsApp templates", path: "/whatsapp-templates", icon: "whatsapp" },
+    { id: "settings", label: "Settings", path: "/settings", icon: "settings" },
 ];
 const value = (item, keys, fallback = "") => keys.map((key) => item[key]).find((entry) => entry !== undefined && entry !== null && String(entry).trim() !== "") || fallback;
 const webUrl = (item) => item && /^https?:\/\//i.test(item) ? item : item ? `https://${item}` : "";
-const readStages = (key) => { try { const saved = JSON.parse(localStorage.getItem(key) || "[]"); return Array.isArray(saved) && saved.length && saved.every((stage) => typeof stage === "string" && stage.trim()) ? saved : defaultStages; } catch { return defaultStages; } };
-function sectionForPath(pathname) { if (pathname === "/scripts") return "scrapes"; return navigation.find((item) => item.path === pathname)?.id || "prospects"; }
-function normalize(place, index, stages) { return { raw: place, id: value(place, ["practice_id", "placeId", "place_id", "id", "cid"], `place-${index}`), name: value(place, ["business_name", "title", "name"], "Unnamed practice"), city: value(place, ["city", "city_name", "city_slug"], "Unknown city"), specialty: value(place, ["specialty", "specialty_slug", "categoryName", "category"], "Unspecified"), status: stages.includes(place.status) ? place.status : stages[0] }; }
-const moroccanCities = ["Agadir", "Casablanca", "Fes", "Kenitra", "Marrakesh", "Meknes", "Oujda", "Rabat", "Sale", "Tangier", "Tetouan"];
-
-function ScrapePanel() {
-  const [country, setCountry] = useState("Morocco"); const [city, setCity] = useState(""); const [keywordInput, setKeywordInput] = useState(""); const [keywords, setKeywords] = useState([]);
-  const addKeywords = (input) => { const next = input.split(",").map((item) => item.trim()).filter(Boolean); if (next.length) setKeywords((current) => [...new Set([...current, ...next])]); setKeywordInput(""); };
-  return <section className="workspace-panel scrape-panel"><span className="crm-kicker">DATA COLLECTION</span><h1>Scrapes</h1><p>Prepare a location-based scrape request. Keywords are passed to the backend as a comma-separated value.</p><form className="scrape-form" onSubmit={(event) => { event.preventDefault(); addKeywords(keywordInput); }}><label>Country<select value={country} onChange={(event) => setCountry(event.target.value)}><option value="Morocco">Morocco</option></select></label><label>City<select value={city} onChange={(event) => setCity(event.target.value)} required><option value="">Select a city</option>{moroccanCities.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label>Keywords<span className="scrape-tags">{keywords.map((item) => <button type="button" key={item} onClick={() => setKeywords((current) => current.filter((keyword) => keyword !== item))}>{item} <span aria-hidden="true">×</span></button>)}<input value={keywordInput} onChange={(event) => setKeywordInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === ",") { event.preventDefault(); addKeywords(keywordInput); } }} onBlur={() => addKeywords(keywordInput)} placeholder="e.g. dentist, orthodontist" /></span><small>Press Enter or comma to add a keyword.</small></label><input type="hidden" name="keywords" value={keywords.join(",")} /><PrimaryTextButton type="submit" disabled title="A scrape destination requires approved source, consent, and rate-limit rules.">Start a scrape</PrimaryTextButton></form></section>;
+const readStages = (key) => { try {
+    const saved = JSON.parse(localStorage.getItem(key) || "[]");
+    return Array.isArray(saved) && saved.length && saved.every((stage) => stage && typeof stage.id === "string" && typeof stage.name === "string" && stage.name.trim()) ? saved : [];
 }
-function Panel({ section, practices }) { if (section === "clients") return <section className="workspace-panel"><span className="crm-kicker">CUSTOMER RELATIONSHIP</span><h1>Clients</h1><p>{practices.filter((item) => item.status === "Client").length} converted client(s).</p></section>; if (section === "scrapes") return <ScrapePanel />; return <TemplatePanel section={section} />; }
-
+catch {
+    return [];
+} };
+function sectionForPath(pathname) {
+    if (pathname === "/scripts")
+        return "scrapes";
+    return navigation.find((item) => item.path === pathname)?.id || "prospects";
+}
+function normalize(place, index, stages) { const workflow = Array.isArray(place.prospect_workflows) ? place.prospect_workflows[0] : place.prospect_workflows; const stageStates = workflow?.stage_states || {}; const activeStage = stages.find((stage) => stageStates[stage.id] === true); return { raw: place, id: value(place, ["id", "placeId", "place_id", "cid"], `place-${index}`), name: value(place, ["title", "business_name", "name"], "Unnamed prospect"), city: value(place, ["city", "city_name", "city_slug"], "Unknown city"), specialty: value(place, ["categoryName", "specialty", "specialty_slug", "category"], "Unspecified"), stageStates, status: activeStage?.name || "Not started" }; }
+function ScrapePanel() {
+    const [country, setCountry] = useState("Morocco");
+    const [city, setCity] = useState("");
+    const [keywordInput, setKeywordInput] = useState("");
+    const [keywords, setKeywords] = useState([]);
+    const addKeywords = (input) => {
+        const next = input.split(",").map((item) => item.trim()).filter(Boolean);
+        if (next.length)
+            setKeywords((current) => [...new Set([...current, ...next])]);
+        setKeywordInput("");
+    };
+    const cities = scrapeLocations[country] || [];
+    return <section className="workspace-panel scrape-panel"><span className="crm-kicker">DATA COLLECTION</span><h1>Scrapes</h1><p>Prepare a location-based scrape request. Keywords are passed to the backend as a comma-separated value.</p><form className="scrape-form" onSubmit={(event) => { event.preventDefault(); addKeywords(keywordInput); }}><label>Country<select value={country} onChange={(event) => { setCountry(event.target.value); setCity(""); }}>{scrapeCountries.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label>City<select value={city} onChange={(event) => setCity(event.target.value)} required><option value="">Select a city</option>{cities.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label>Keywords<span className="scrape-tags">{keywords.map((item) => <button type="button" key={item} onClick={() => setKeywords((current) => current.filter((keyword) => keyword !== item))}>{item} <span aria-hidden="true">×</span></button>)}<input value={keywordInput} onChange={(event) => setKeywordInput(event.target.value)} onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === ",") {
+                event.preventDefault();
+                addKeywords(keywordInput);
+            }
+        }} onBlur={() => addKeywords(keywordInput)} placeholder="e.g. dentist, orthodontist"/></span><small>Press Enter or comma to add a keyword.</small></label><input type="hidden" name="keywords" value={keywords.join(",")}/><PrimaryTextButton type="submit" disabled title="A scrape destination requires approved source, consent, and rate-limit rules.">Start a scrape</PrimaryTextButton></form></section>;
+}
+function Panel({ section, practices }) {
+    if (section === "clients")
+        return <section className="workspace-panel"><span className="crm-kicker">CUSTOMER RELATIONSHIP</span><h1>Clients</h1><p>{practices.filter((item) => item.status === "Client").length} converted client(s).</p></section>;
+    if (section === "scrapes")
+        return <ScrapePanel />;
+    return <TemplatePanel section={section}/>;
+}
 export default function Workspace({ user, onSignOut }) {
-  const avatarKey = `scrapingma-profile-image-${user.id}`;
-  const stagesKey = `scrapingma-stages-${user.id}`;
-  const [stages, setStages] = useState(() => readStages(stagesKey));
-  const [items, setItems] = useState([]); const [page, setPage] = useState(1); const [total, setTotal] = useState(0); const pageSize = 25; const [selectedId, setSelectedId] = useState(""); const [query, setQuery] = useState(""); const [section, setSection] = useState(() => sectionForPath(window.location.pathname)); const [collapsed, setCollapsed] = useState(false); const [message, setMessage] = useState(""); const [loadingPlaces, setLoadingPlaces] = useState(true); const [avatar, setAvatar] = useState(() => localStorage.getItem(avatarKey) || "");
-  useEffect(() => { const onPopState = () => setSection(sectionForPath(window.location.pathname)); window.addEventListener("popstate", onPopState); return () => window.removeEventListener("popstate", onPopState); }, []);
-  useEffect(() => { fetch(`/__directory-admin/places?${new URLSearchParams({ page: String(page), pageSize: String(pageSize), q: query })}`, { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" }).then(async (response) => { const body = await response.json(); if (!response.ok) throw new Error(body.error); return body; }).then(({ places, total: nextTotal, page: nextPage }) => { setTotal(nextTotal); setPage(nextPage); const next = places.map((place, index) => normalize(place, index, stages)); setItems(next); setSelectedId(next[0]?.id || ""); setMessage(`${next.length} place(s) loaded.`); }).catch((error) => setMessage(error.message || "Could not load places.")).finally(() => setLoadingPlaces(false)); }, [page, query]);
-  const selected = items.find((item) => item.id === selectedId); const matches = useMemo(() => items.filter((item) => `${item.name} ${item.city} ${item.specialty}`.toLowerCase().includes(query.toLowerCase())), [items, query]); const counts = useMemo(() => Object.fromEntries(stages.map((stage) => [stage, items.filter((item) => item.status === stage).length])), [items, stages]); const detail = selected ? [["Address", value(selected.raw, ["address", "full_address"])], ["Phone", value(selected.raw, ["phone", "phoneUnformatted", "phone_unformatted"])], ["Email", value(selected.raw, ["email"])], ["WhatsApp", value(selected.raw, ["whatsapp_phone", "whatsapp"])], ["Website", value(selected.raw, ["website"])], ["Google rating", value(selected.raw, ["google_rating", "totalScore", "rating"])], ["Hours", value(selected.raw, ["hours"])], ["Services", value(selected.raw, ["services"])], ["Languages", value(selected.raw, ["languages"])], ["Last verified", value(selected.raw, ["last_verified", "scrapedAt"])]] : [];
-  function navigate(item, event) { if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); if (window.location.pathname !== item.path) window.history.pushState(null, "", item.path); setSection(item.id); }
-  function upload(file) { if (!file || !file.type.startsWith("image/") || file.size > 2 * 1024 * 1024) return; const reader = new FileReader(); reader.onload = () => { const image = String(reader.result); setAvatar(image); localStorage.setItem(avatarKey, image); }; reader.readAsDataURL(file); }
-  function saveStages(nextStages) { const next = nextStages.map((stage) => stage.trim()).filter((stage, index, all) => stage && all.findIndex((item) => item.toLowerCase() === stage.toLowerCase()) === index); if (!next.length) return; const previous = stages; setItems((current) => current.map((item) => ({ ...item, status: next[previous.indexOf(item.status)] || next[0] }))); setStages(next); localStorage.setItem(stagesKey, JSON.stringify(next)); }
-  return <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}`}><aside className="app-sidebar"><div className="sidebar-top"><a className="app-brand" href="/prospects"><img src="/assets/icons/favicon.svg" alt="Scraping.ma" /><span className="app-brand-name">Scraping<span className="app-brand-domain">.ma</span></span></a><button className="sidebar-toggle" type="button" onClick={() => setCollapsed(!collapsed)} aria-label="Toggle sidebar">☰</button></div><nav aria-label="Primary navigation">{navigation.map((item) => <a key={item.id} href={item.path} title={item.label} className={section === item.id ? "active" : ""} onClick={(event) => navigate(item, event)}><span className="nav-icon"><NavigationIcon name={item.icon} /></span><b>{item.label}</b></a>)}</nav><div className="app-user"><button type="button" className="app-avatar" onClick={() => { const settings = navigation.find((item) => item.id === "settings"); navigate(settings, { preventDefault() {}, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false }); }} aria-label="Open settings">{avatar ? <img src={avatar} alt="" /> : "CP"}</button><div><strong>{user.email}</strong><span>Internal workspace</span></div><button type="button" className="app-signout" onClick={onSignOut}>Sign out</button></div></aside><main className="crm-shell" id="top">{loadingPlaces ? <LoadingIndicator label="Loading places…" /> : section === "settings" ? <SettingsPanel avatar={avatar} onUpload={upload} stages={stages} onSaveStages={saveStages} /> : section !== "prospects" ? <Panel section={section} practices={items} /> : <><header className="crm-header"><div><span className="crm-kicker">scrapingma · OPERATIONS</span><h1>Practice outreach</h1><p>Keep your contacts, follow-ups, and demos organised in one secure workspace.</p></div></header><section className="crm-summary" aria-label="Prospect summary">{stages.map((stage) => <article key={stage}><span>{stage}</span><strong>{counts[stage]}</strong></article>)}</section><p className="crm-load-state" role="status">{message}</p><section className="crm-workspace"><aside><label>Search<input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Name, city, or specialty" /></label><div className="crm-practice-list">{matches.map((item) => <button type="button" key={item.id} className={item.id === selected?.id ? "active" : ""} onClick={() => setSelectedId(item.id)}><strong>{item.name}</strong><span>{item.city} · {item.specialty}</span><em>{item.status}</em></button>)}</div><div className="prospect-pagination"><span>{total ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} of ${total}` : "No prospects"}</span><div><SecondaryTextButton type="button" disabled={page === 1} onClick={() => setPage((current) => current - 1)}>Previous</SecondaryTextButton><SecondaryTextButton type="button" disabled={page * pageSize >= total} onClick={() => setPage((current) => current + 1)}>Next</SecondaryTextButton></div></div></aside><section className="crm-detail">{selected ? <><span className="crm-kicker">PRACTICE PROFILE</span><h2>{selected.name}</h2><p>{selected.specialty} · {selected.city}</p><div className="crm-detail-actions">{value(selected.raw, ["google_maps_url", "url_maps", "maps_url"]) && <PrimaryTextButton href={value(selected.raw, ["google_maps_url", "url_maps", "maps_url"])} target="_blank" rel="noreferrer">Open in Maps</PrimaryTextButton>}{webUrl(value(selected.raw, ["website"])) && <SecondaryTextButton href={webUrl(value(selected.raw, ["website"]))} target="_blank" rel="noreferrer">Visit website</SecondaryTextButton>}</div><dl className="crm-detail-grid">{detail.filter(([, item]) => item).map(([label, item]) => <div className="crm-detail-field" key={label}><dt>{label}</dt><dd>{item}</dd></div>)}</dl><fieldset><legend>Move this prospect</legend><div>{stages.map((stage) => <button type="button" className={stage === selected.status ? "selected" : ""} key={stage} onClick={() => setItems((current) => current.map((item) => item.id === selected.id ? { ...item, status: stage } : item))}>{stage}</button>)}</div></fieldset>{value(selected.raw, ["description", "about"]) && <section className="crm-description"><h3>About</h3><p>{value(selected.raw, ["description", "about"])}</p></section>}</> : <p>No place selected.</p>}</section></section></>}</main></div>;
+    const avatarKey = `scrapingma-profile-image-${user.id}`;
+    const stagesKey = `scrapingma-stages-${user.id}`;
+    const [stages, setStages] = useState(() => readStages(stagesKey));
+    const [items, setItems] = useState([]);
+    const [page, setPage] = useState(1);
+    const [total, setTotal] = useState(0);
+    const pageSize = 25;
+    const [selectedId, setSelectedId] = useState("");
+    const [query, setQuery] = useState("");
+    const [statusFilter, setStatusFilter] = useState("");
+    const [section, setSection] = useState(() => sectionForPath(window.location.pathname));
+    const [collapsed, setCollapsed] = useState(false);
+    const [message, setMessage] = useState("");
+    const [loadingPlaces, setLoadingPlaces] = useState(true);
+    const [avatar, setAvatar] = useState(() => localStorage.getItem(avatarKey) || "");
+    useEffect(() => { const onPopState = () => setSection(sectionForPath(window.location.pathname)); window.addEventListener("popstate", onPopState); return () => window.removeEventListener("popstate", onPopState); }, []);
+    useEffect(() => { fetch("/__directory-admin/stages", { headers: { Accept: "application/json" }, cache: "no-store" }).then(async (response) => { const body = await response.json(); if (!response.ok)
+        throw new Error(body.error); return body.stages; }).then(async (storedStages) => { if (storedStages.length)
+        return storedStages; const idResponse = await fetch("/__directory-admin/stages/ids", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ names: defaultStageNames }) }); const idBody = await idResponse.json(); if (!idResponse.ok)
+        throw new Error(idBody.error); const saveResponse = await fetch("/__directory-admin/stages", { method: "PUT", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ stages: idBody.stages }) }); const saveBody = await saveResponse.json(); if (!saveResponse.ok)
+        throw new Error(saveBody.error); return saveBody.stages; }).then((storedStages) => { setStages(storedStages); localStorage.setItem(stagesKey, JSON.stringify(storedStages)); }).catch((error) => setMessage(error.message || "Could not load prospect stages.")); }, [stagesKey]);
+    useEffect(() => {
+        setLoadingPlaces(true);
+        const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize), q: query });
+        if (statusFilter)
+            params.set("stageId", statusFilter);
+        fetch(`/__directory-admin/places?${params}`, { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" }).then(async (response) => {
+            const body = await response.json();
+            if (!response.ok)
+                throw new Error(body.error);
+            return body;
+        }).then(({ places, total: nextTotal, page: nextPage }) => { setTotal(nextTotal); setPage(nextPage); const next = places.map((place, index) => normalize(place, index, stages)); setItems(next); setSelectedId(next[0]?.id || ""); setMessage(`${next.length} prospect(s) loaded.`); }).catch((error) => setMessage(error.message || "Could not load prospects.")).finally(() => setLoadingPlaces(false));
+    }, [page, query, statusFilter, stages]);
+    const selected = items.find((item) => item.id === selectedId);
+    const matches = useMemo(() => items.filter((item) => `${item.name} ${item.city} ${item.specialty}`.toLowerCase().includes(query.toLowerCase())), [items, query]);
+    const counts = useMemo(() => Object.fromEntries(stages.map((stage) => [stage.id, items.filter((item) => item.stageStates[stage.id] === true).length])), [items, stages]);
+    const detail = selected ? [["Address", value(selected.raw, ["address", "full_address"])], ["Phone", value(selected.raw, ["phone", "phoneUnformatted", "phone_unformatted"])], ["Email", value(selected.raw, ["email"])], ["WhatsApp", value(selected.raw, ["whatsapp_phone", "whatsapp"])], ["Website", value(selected.raw, ["website"])], ["Google rating", value(selected.raw, ["google_rating", "totalScore", "rating"])], ["Hours", value(selected.raw, ["hours"])], ["Services", value(selected.raw, ["services"])], ["Languages", value(selected.raw, ["languages"])], ["Last verified", value(selected.raw, ["last_verified", "scrapedAt"])]] : [];
+    function navigate(item, event) {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+            return;
+        event.preventDefault();
+        if (window.location.pathname !== item.path)
+            window.history.pushState(null, "", item.path);
+        setSection(item.id);
+    }
+    function upload(file) {
+        if (!file || !file.type.startsWith("image/") || file.size > 2 * 1024 * 1024)
+            return;
+        const reader = new FileReader();
+        reader.onload = () => { const image = String(reader.result); setAvatar(image); localStorage.setItem(avatarKey, image); };
+        reader.readAsDataURL(file);
+    }
+    async function saveStages(nextStages) { const next = nextStages.map((stage) => ({ ...stage, name: stage.name.trim() })).filter((stage, index, all) => stage.name && all.findIndex((item) => item.name.toLowerCase() === stage.name.toLowerCase()) === index); if (!next.length)
+        return; const response = await fetch("/__directory-admin/stages", { method: "PUT", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ stages: next }) }); const body = await response.json(); if (!response.ok) {
+        setMessage(body.error || "Could not save stages.");
+        return;
+    } setStages(body.stages); localStorage.setItem(stagesKey, JSON.stringify(body.stages)); }
+    async function setStageCompletion(stageId, completed) { if (!selected)
+        return; const response = await fetch("/__directory-admin/prospect-workflows/stage", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ prospectId: selected.id, stageId, completed }) }); const body = await response.json(); if (!response.ok) {
+        setMessage(body.error || "Could not update this stage.");
+        return;
+    } setItems((current) => current.map((item) => item.id === selected.id ? { ...item, stageStates: body.stageStates, status: stages.find((stage) => body.stageStates[stage.id] === true)?.name || "Not started" } : item)); }
+    return <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}`}><aside className="app-sidebar"><div className="sidebar-top"><a className="app-brand" href="/prospects"><img src="/assets/icons/favicon.svg" alt="Scraping.ma"/><span className="app-brand-name">Scraping<span className="app-brand-domain">.ma</span></span></a><button className="sidebar-toggle" type="button" onClick={() => setCollapsed(!collapsed)} aria-label="Toggle sidebar">☰</button></div><nav aria-label="Primary navigation">{navigation.map((item) => <a key={item.id} href={item.path} title={item.label} className={section === item.id ? "active" : ""} onClick={(event) => navigate(item, event)}><span className="nav-icon"><NavigationIcon name={item.icon}/></span><b>{item.label}</b></a>)}</nav><div className="app-user"><button type="button" className="app-avatar" onClick={() => { const settings = navigation.find((item) => item.id === "settings"); navigate(settings, { preventDefault() { }, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false }); }} aria-label="Open settings">{avatar ? <img src={avatar} alt=""/> : "CP"}</button><div><strong>{user.email}</strong><span>Workspace</span></div><button type="button" className="app-signout" onClick={onSignOut}>Sign out</button></div></aside><main className="crm-shell" id="top">{loadingPlaces ? <LoadingIndicator label="Loading places…"/> : section === "settings" ? <SettingsPanel avatar={avatar} onUpload={upload} stages={stages} onSaveStages={saveStages}/> : section !== "prospects" ? <Panel section={section} practices={items}/> : <><header className="crm-header"><h1>Prospects</h1></header><section className="crm-summary" aria-label="Prospect summary">{stages.map((stage) => <article key={stage.id}><span>{stage.name}</span><strong>{counts[stage.id]}</strong></article>)}</section><p className="crm-load-state" role="status">{message}</p><section className="crm-workspace"><aside><div className="prospect-filters"><label>Search<input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Name, city, or specialty"/></label><label>Status<select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}><option value="">All statuses</option>{stages.map((stage) => <option value={stage.id} key={stage.id}>{stage.name}</option>)}</select></label></div><div className="crm-practice-list">{matches.map((item) => <button type="button" key={item.id} className={item.id === selected?.id ? "active" : ""} onClick={() => setSelectedId(item.id)}><strong>{item.name}</strong><span>{item.city} · {item.specialty}</span><em>{item.status}</em></button>)}</div><div className="prospect-pagination"><span>{total ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} of ${total}` : "No prospects"}</span><div><SecondaryTextButton type="button" disabled={page === 1} onClick={() => setPage((current) => current - 1)}>Previous</SecondaryTextButton><SecondaryTextButton type="button" disabled={page * pageSize >= total} onClick={() => setPage((current) => current + 1)}>Next</SecondaryTextButton></div></div></aside><section className="crm-detail">{selected ? <><span className="crm-kicker">PRACTICE PROFILE</span><h2>{selected.name}</h2><p>{selected.specialty} · {selected.city}</p><div className="crm-detail-actions">{value(selected.raw, ["google_maps_url", "url_maps", "maps_url"]) && <PrimaryTextButton href={value(selected.raw, ["google_maps_url", "url_maps", "maps_url"])} target="_blank" rel="noreferrer">Open in Maps</PrimaryTextButton>}{webUrl(value(selected.raw, ["website"])) && <SecondaryTextButton href={webUrl(value(selected.raw, ["website"]))} target="_blank" rel="noreferrer">Visit website</SecondaryTextButton>}</div><dl className="crm-detail-grid">{detail.filter(([, item]) => item).map(([label, item]) => <div className="crm-detail-field" key={label}><dt>{label}</dt><dd>{item}</dd></div>)}</dl><fieldset><legend>Move this prospect</legend><div>{stages.map((stage) => <button type="button" className={selected.stageStates[stage.id] === true ? "selected" : ""} key={stage.id} onClick={() => setStageCompletion(stage.id, selected.stageStates[stage.id] !== true)}>{stage.name}</button>)}</div></fieldset>{value(selected.raw, ["description", "about"]) && <section className="crm-description"><h3>About</h3><p>{value(selected.raw, ["description", "about"])}</p></section>}</> : <p>No place selected.</p>}</section></section></>}</main></div>;
 }

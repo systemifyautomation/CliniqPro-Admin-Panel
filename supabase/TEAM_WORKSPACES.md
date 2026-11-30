@@ -5,7 +5,14 @@ Run the migrations in this order:
 1. `20261130_profiles_team_members.sql`
 2. `20261130_team_workspaces.sql`
 
+If these migrations were already run before stage definitions were introduced,
+run `20261130_alter_existing_stage_json.sql` once after the workflow and
+team-scoping migrations. This is the forward-only upgrade; do not re-run or
+edit an already-applied migration.
+
 Each user profile can join many `teams` through `team_members`. `Profiles.active_team_id` records the workspace selected for the current session. `team_invitations` records an invitation before it is accepted; its email is intentionally not a foreign key because the invited user may not exist in `auth.users` yet.
+
+`teams.stage_definitions` is a single JSON array of `{ id, name }` objects. The Worker creates IDs and preserves them through renames. Per-prospect completion is stored separately in `prospect_workflows.stage_states` as a boolean JSON object keyed by those IDs.
 
 Invite flow for the Worker:
 

@@ -144,11 +144,21 @@ async function ensureWorkspace(env, user) {
   if (memberships.length) return memberships;
   const profile = await profileFor(env, user.id);
   if (!profile) throw new Error("Your profile is not ready yet. Contact an administrator to finish the profile setup, then sign in again.");
+  if (user.user_metadata?.workspace_onboarding !== "owner") {
+    throw new Error("This account is not connected to a workspace. Ask a workspace owner to invite this email address, then open the invitation link.");
+  }
   const prefix = (user.user_metadata?.name || user.email?.split("@")[0] || "My").trim().slice(0, 80);
   const teams = await supabaseDatabase(env, "/teams", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ name: `${prefix} workspace`, created_by: user.id }) });
   const team = teams[0];
   await supabaseDatabase(env, "/team_members", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ team_id: team.id, profile_id: user.id, role: "owner" }) });
   await supabaseDatabase(env, `/Profiles?id=eq.${encodeURIComponent(user.id)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ active_team_id: team.id, team_role: "owner", team_status: "active", joined_at: new Date().toISOString() }) });
+  // A fresh installation can have legacy prospects before its first user
+  // creates a workspace. Adopt them only when this is the sole workspace;
+  // once multiple teams exist, never guess which team owns unassigned data.
+  const allTeams = await supabaseDatabase(env, "/teams?select=id&limit=2");
+  if (allTeams.length === 1) {
+    await supabaseDatabase(env, "/prospects?team_id=is.null", { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ team_id: team.id, created_by: user.id, updated_by: user.id }) });
+  }
   return membershipsFor(env, user.id);
 }
 
@@ -171,21 +181,29 @@ function publicUser(user) {
   return { id: user.id, email: user.email, metadata: user.user_metadata || {} };
 }
 
-function placeList(payload) {
-  const places = Array.isArray(payload) ? payload : ["practices", "places", "items", "results", "data"].map((key) => payload?.[key]).find(Array.isArray);
-  if (!places) throw new Error("The places webhook must return a JSON list.");
-  return places.map((place) => place?.json && typeof place.json === "object" ? place.json : place).filter((place) => place && typeof place === "object");
-}
-
 function queryNumber(value, fallback, maximum) { const parsed = Number.parseInt(value || "", 10); return Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, maximum) : fallback; }
 function prospectTable(env) { const table = env.SUPABASE_PROSPECTS_TABLE || env.SUPABASE_PRACTICES_TABLE || "prospects"; if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) throw new Error("SUPABASE_PROSPECTS_TABLE is invalid."); return table; }
 function searchTerm(value) { return (value || "").trim().replace(/[^\p{L}\p{N}\s.'-]/gu, "").slice(0, 100); }
+const editableResources = {
+  prospects: { table: (env) => prospectTable(env), fields: new Set(["title", "city", "categoryName", "address", "phone", "email", "website", "description"]) },
+  clients: { table: () => "clients", fields: new Set(["name", "status", "contact_email", "contact_phone", "notes", "billing_notes"]) },
+  "client-payments": { table: () => "client_payments", fields: new Set(["amount", "currency", "status", "due_at", "paid_at", "payment_reference", "notes"]) },
+  "client-follow-ups": { table: () => "client_follow_ups", fields: new Set(["status", "channel", "scheduled_for", "completed_at", "assigned_to", "notes"]) },
+  "client-deliverables": { table: () => "client_deliverables", fields: new Set(["title", "description", "status", "due_at", "delivered_at", "assigned_to", "notes"]) },
+};
+function editableChanges(resource, changes) {
+  if (!changes || typeof changes !== "object" || Array.isArray(changes)) return null;
+  const entries = Object.entries(changes); if (!entries.length || entries.some(([field, value]) => !editableResources[resource]?.fields.has(field) || (value !== null && typeof value !== "string" && typeof value !== "number"))) return null;
+  const normalized = Object.fromEntries(entries.map(([field, value]) => [field, typeof value === "string" ? value.trim().slice(0, 10000) : value]));
+  if (Object.hasOwn(normalized, "amount") && (!Number.isFinite(Number(normalized.amount)) || Number(normalized.amount) < 0)) return null;
+  return normalized;
+}
 async function supabasePractices(env, requestUrl, teamId) {
   const page = queryNumber(requestUrl.searchParams.get("page"), 1, 100000); const pageSize = queryNumber(requestUrl.searchParams.get("pageSize"), 25, 100);
-  const params = new URLSearchParams({ select: "*", order: "business_name.asc", limit: String(pageSize), offset: String((page - 1) * pageSize), team_id: `eq.${teamId}` });
-  const query = searchTerm(requestUrl.searchParams.get("q")); const status = searchTerm(requestUrl.searchParams.get("status"));
-  if (query) params.set("or", `(business_name.ilike.*${query}*,city_slug.ilike.*${query}*,specialty_slug.ilike.*${query}*)`);
-  if (status) params.set("status", `eq.${status}`);
+  const params = new URLSearchParams({ select: "*,prospect_workflows(stage_states,notes)", order: "title.asc", limit: String(pageSize), offset: String((page - 1) * pageSize), team_id: `eq.${teamId}` });
+  const query = searchTerm(requestUrl.searchParams.get("q")); const stageId = requestUrl.searchParams.get("stageId") || "";
+  if (query) params.set("or", `(title.ilike.*${query}*,city.ilike.*${query}*,categoryName.ilike.*${query}*)`);
+  if (stageId) { if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(stageId)) throw new Error("The stage filter is invalid."); params.set("select", "*,prospect_workflows!inner(stage_states,notes)"); params.set("prospect_workflows.stage_states", `cs.{\"${stageId}\":true}`); }
   const url = env.SUPABASE_URL?.trim().replace(/\/$/, ""); const key = env.SUPABASE_SECRET_KEY?.trim(); if (!url || !key) throw new Error("Prospect data is temporarily unavailable.");
   const response = await fetch(`${url}/rest/v1/${prospectTable(env)}?${params}`, { headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: "application/json", Prefer: "count=exact" } });
   const places = await response.json().catch(() => []); if (!response.ok) throw new Error("Could not load prospects from Supabase.");
@@ -258,7 +276,7 @@ export default {
           return json({ error: "An account already exists for this email address. Sign in instead." }, 409);
         }
         try {
-          await supabaseJson(env, "/otp", { method: "POST", body: JSON.stringify({ email: normalizedEmail, create_user: activity === "sign_up", email_redirect_to: `${appUrl(env, request)}/__directory-admin/auth/confirm` }) });
+          await supabaseJson(env, "/otp", { method: "POST", body: JSON.stringify({ email: normalizedEmail, create_user: activity === "sign_up", email_redirect_to: `${appUrl(env, request)}/__directory-admin/auth/confirm`, ...(activity === "sign_up" ? { data: { workspace_onboarding: "owner" } } : {}) }) });
           await logAuthActivity(env, request, { email: normalizedEmail, event: activity, outcome: "sent" });
         } catch (error) {
           await logAuthActivity(env, request, { email: normalizedEmail, event: activity, outcome: "failed", reason: "delivery_failed" }).catch(() => {});
@@ -293,6 +311,85 @@ export default {
 
       const session = await sessionFromRequest(request, env);
       if (!session) return withCookies(json({ error: "Authentication required." }, 401), clearSessionCookies());
+
+      const recordMatch = path.match(/^\/__directory-admin\/(prospects|clients|client-payments|client-follow-ups|client-deliverables)\/([0-9a-f-]{36})$/i);
+      if (recordMatch && ["PATCH", "DELETE"].includes(request.method)) {
+        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+        const resource = recordMatch[1].toLowerCase(); const recordId = recordMatch[2]; const config = editableResources[resource];
+        const memberships = await ensureWorkspace(env, session.user); const profile = await profileFor(env, session.user.id); const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
+        const table = config.table(env);
+        const records = await supabaseDatabase(env, `/${table}?select=id&id=eq.${encodeURIComponent(recordId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`);
+        if (!records.length) return json({ error: "Record not found in the active workspace." }, 404);
+        if (request.method === "PATCH") {
+          const { changes } = await payload(request); const nextChanges = editableChanges(resource, changes);
+          if (!nextChanges) return json({ error: "Provide one or more valid editable fields." }, 400);
+          if (resource === "prospects") nextChanges.updated_by = session.user.id;
+          else nextChanges.updated_by = session.user.id;
+          await supabaseDatabase(env, `/${table}?id=eq.${encodeURIComponent(recordId)}&team_id=eq.${encodeURIComponent(activeTeamId)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(nextChanges) });
+          return withCookies(json({ ok: true }), session.cookies);
+        }
+        if (resource === "prospects") {
+          const clients = await supabaseDatabase(env, `/clients?select=id&prospect_id=eq.${encodeURIComponent(recordId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`);
+          if (clients.length) return json({ error: "Delete the linked client record before deleting this prospect." }, 409);
+        }
+        await supabaseDatabase(env, `/${table}?id=eq.${encodeURIComponent(recordId)}&team_id=eq.${encodeURIComponent(activeTeamId)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+        return withCookies(json({ ok: true }), session.cookies);
+      }
+
+      if (path === "/__directory-admin/stages" && request.method === "GET") {
+        const memberships = await ensureWorkspace(env, session.user); const profile = await profileFor(env, session.user.id); const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
+        const teams = await supabaseDatabase(env, `/teams?select=stage_definitions&id=eq.${encodeURIComponent(activeTeamId)}&limit=1`);
+        return withCookies(json({ stages: Array.isArray(teams[0]?.stage_definitions) ? teams[0].stage_definitions : [] }), session.cookies);
+      }
+
+      if (path === "/__directory-admin/stages" && request.method === "PUT") {
+        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+        const { stages } = await payload(request); if (!Array.isArray(stages) || !stages.length || stages.length > 30 || stages.some((stage) => !stage || typeof stage.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(stage.id) || typeof stage.name !== "string" || !stage.name.trim() || stage.name.trim().length > 120)) return json({ error: "Provide between 1 and 30 valid stages." }, 400);
+        const memberships = await ensureWorkspace(env, session.user); const profile = await profileFor(env, session.user.id); const activeMembership = memberships.find((membership) => membership.team_id === profile?.active_team_id) || memberships[0];
+        if (!["owner", "admin"].includes(activeMembership?.role)) return json({ error: "Only workspace owners and admins can update stages." }, 403);
+        const normalized = stages.map((stage) => ({ id: stage.id, name: stage.name.trim() }));
+        if (new Set(normalized.map((stage) => stage.id)).size !== normalized.length) return json({ error: "Each stage must have a unique ID." }, 400);
+        const teams = await supabaseDatabase(env, `/teams?select=stage_definitions&id=eq.${encodeURIComponent(activeMembership.team_id)}&limit=1`);
+        const existingStages = Array.isArray(teams[0]?.stage_definitions) ? teams[0].stage_definitions : [];
+        if (existingStages.length >= 2) {
+          const first = existingStages[0]; const last = existingStages[existingStages.length - 1]; const nextFirst = normalized[0]; const nextLast = normalized[normalized.length - 1];
+          if (!nextFirst || !nextLast || nextFirst.id !== first.id || nextFirst.name !== first.name || nextLast.id !== last.id || nextLast.name !== last.name) return json({ error: "The first To contact stage and final Client stage are protected." }, 400);
+        }
+        await supabaseDatabase(env, `/teams?id=eq.${encodeURIComponent(activeMembership.team_id)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ stage_definitions: normalized }) });
+        return withCookies(json({ stages: normalized }), session.cookies);
+      }
+
+      if (path === "/__directory-admin/stages/ids" && request.method === "POST") {
+        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+        const { names } = await payload(request);
+        if (!Array.isArray(names) || !names.length || names.length > 30 || names.some((name) => typeof name !== "string" || !name.trim() || name.trim().length > 120)) return json({ error: "Provide between 1 and 30 valid stage names." }, 400);
+        return withCookies(json({ stages: names.map((name) => ({ id: crypto.randomUUID(), name: name.trim() })) }), session.cookies);
+      }
+
+      if (path === "/__directory-admin/prospect-workflows/stage" && request.method === "POST") {
+        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+        const { prospectId, stageId, completed } = await payload(request);
+        if (typeof prospectId !== "string" || !/^[0-9a-f-]{36}$/i.test(prospectId) || typeof stageId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(stageId) || typeof completed !== "boolean") return json({ error: "The stage update is invalid." }, 400);
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
+        const teams = await supabaseDatabase(env, `/teams?select=stage_definitions&id=eq.${encodeURIComponent(activeTeamId)}&limit=1`);
+        const stageDefinitions = Array.isArray(teams[0]?.stage_definitions) ? teams[0].stage_definitions : [];
+        if (!stageDefinitions.some((stage) => stage?.id === stageId)) return json({ error: "That stage is not available in this workspace." }, 400);
+        const clientStageId = stageDefinitions[stageDefinitions.length - 1]?.id;
+        const prospects = await supabaseDatabase(env, `/prospects?select=id,title&id=eq.${encodeURIComponent(prospectId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`);
+        if (!prospects.length) return json({ error: "Prospect not found in the active workspace." }, 404);
+        const workflows = await supabaseDatabase(env, `/prospect_workflows?select=stage_states&prospect_id=eq.${encodeURIComponent(prospectId)}&limit=1`);
+        const stageStates = { ...(workflows[0]?.stage_states || {}), [stageId]: completed };
+        await supabaseDatabase(env, "/prospect_workflows?on_conflict=prospect_id", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=representation" }, body: JSON.stringify({ prospect_id: prospectId, team_id: activeTeamId, stage_states: stageStates, ...(workflows[0] ? {} : { created_by: session.user.id }), updated_by: session.user.id }) });
+        let clientId = null;
+        if (completed && stageId === clientStageId) {
+          const name = String(prospects[0].title || "Unnamed client").trim().slice(0, 240) || "Unnamed client";
+          const clients = await supabaseDatabase(env, "/clients?on_conflict=team_id,prospect_id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify({ team_id: activeTeamId, prospect_id: prospectId, name, created_by: session.user.id, updated_by: session.user.id }) });
+          clientId = clients[0]?.id || null;
+        }
+        return withCookies(json({ ok: true, stageStates, clientId }), session.cookies);
+      }
 
       if (path === "/__directory-admin/teams" && request.method === "GET") {
         await acceptPendingInvitations(env, session.user);
