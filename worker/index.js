@@ -1,4 +1,5 @@
 const cookieOptions = "HttpOnly; SameSite=Lax; Path=/; Secure; Max-Age=604800";
+const scrapeRequestCooldowns = new Map();
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers } });
@@ -225,6 +226,39 @@ function clientSettingsPayload(body) {
   const footer = typeof settings.invoiceTemplate.footer === "string" ? settings.invoiceTemplate.footer.trim().slice(0, 1000) : "";
   if (!prefix) return null;
   return { stages, currency: settings.currency.toUpperCase(), paymentTermsDays: settings.paymentTermsDays, invoiceTemplate: { prefix, dueNote, footer } };
+}
+function scrapeRequestPayload(body) {
+  const country = typeof body?.country === "string" ? body.country.trim().slice(0, 80) : "";
+  const city = typeof body?.city === "string" ? body.city.trim().slice(0, 120) : "";
+  const rawKeywords = Array.isArray(body?.keywords) ? body.keywords : [];
+  const keywords = [...new Set(rawKeywords.map((keyword) => typeof keyword === "string" ? keyword.trim().slice(0, 100) : "").filter(Boolean))];
+  if (!country || !city || !keywords.length || keywords.length > 20) return null;
+  return { country, city, keywords };
+}
+function scrapeWebhookHeaders(env) {
+  const secret = env.N8N_WEBHOOK_SECRET?.trim();
+  if (!secret) throw new Error("The scrape webhook secret is not configured.");
+  return { "Content-Type": "application/json", Accept: "application/json", "X-scrapingma-Webhook-Secret": secret };
+}
+async function requestScrape(env, input, teamId, profileId) {
+  const webhookUrl = env.N8N_CREATE_SCRAPE_WEBHOOK_URL?.trim();
+  if (!webhookUrl) throw new Error("The scrape webhook URL is not configured.");
+  const cooldownKey = `${teamId}:${profileId}`;
+  const now = Date.now(); const lastRequestAt = scrapeRequestCooldowns.get(cooldownKey) || 0;
+  const retryAfter = 60_000 - (now - lastRequestAt);
+  if (retryAfter > 0) {
+    const error = new Error(`Please wait ${Math.ceil(retryAfter / 1000)} seconds before starting another scrape.`);
+    error.status = 429;
+    throw error;
+  }
+  scrapeRequestCooldowns.set(cooldownKey, now);
+  const response = await fetch(webhookUrl, { method: "POST", headers: scrapeWebhookHeaders(env), body: JSON.stringify({ ...input, team_id: teamId, profile_id: profileId }) });
+  const raw = await response.text();
+  if (!response.ok) {
+    scrapeRequestCooldowns.delete(cooldownKey);
+    throw new Error(`The scrape webhook returned ${response.status}.`);
+  }
+  try { return JSON.parse(raw); } catch { return { message: raw || "Scrape requested." }; }
 }
 async function supabasePractices(env, requestUrl, teamId) {
   const page = queryNumber(requestUrl.searchParams.get("page"), 1, 100000); const pageSize = queryNumber(requestUrl.searchParams.get("pageSize"), 25, 100);
@@ -511,9 +545,21 @@ export default {
         return withCookies(json(await supabasePractices(env, url, activeTeamId)), session.cookies);
       }
 
+      if (path === "/__directory-admin/scrapes/create" && request.method === "POST") {
+        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+        const input = scrapeRequestPayload(await payload(request));
+        if (!input) return json({ error: "Choose a country, city, and between 1 and 20 keywords." }, 400);
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeMembership = memberships.find((membership) => membership.team_id === profile?.active_team_id) || memberships[0];
+        if (!activeMembership) return json({ error: "No active workspace is available." }, 403);
+        const result = await requestScrape(env, input, activeMembership.team_id, session.user.id);
+        return withCookies(json({ ok: true, result }), session.cookies);
+      }
+
       return json({ error: "Not found." }, 404);
     } catch (error) {
-      return json({ error: error instanceof Error ? error.message : "Internal error." }, 500);
+      return json({ error: error instanceof Error ? error.message : "Internal error." }, error?.status || 500);
     }
   },
 };

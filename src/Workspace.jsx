@@ -37,6 +37,8 @@ function ScrapePanel() {
     const [city, setCity] = useState("");
     const [keywordInput, setKeywordInput] = useState("");
     const [keywords, setKeywords] = useState([]);
+    const [submitting, setSubmitting] = useState(false);
+    const [status, setStatus] = useState("");
     const addKeywords = (input) => {
         const next = input.split(",").map((item) => item.trim()).filter(Boolean);
         if (next.length)
@@ -44,12 +46,34 @@ function ScrapePanel() {
         setKeywordInput("");
     };
     const cities = scrapeLocations[country] || [];
-    return <section className="workspace-panel scrape-panel"><span className="crm-kicker">DATA COLLECTION</span><h1>Scrapes</h1><p>Prepare a location-based scrape request. Keywords are passed to the backend as a comma-separated value.</p><form className="scrape-form" onSubmit={(event) => { event.preventDefault(); addKeywords(keywordInput); }}><label>Country<select value={country} onChange={(event) => { setCountry(event.target.value); setCity(""); }}>{scrapeCountries.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label>City<select value={city} onChange={(event) => setCity(event.target.value)} required><option value="">Select a city</option>{cities.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label>Keywords<span className="scrape-tags">{keywords.map((item) => <button type="button" key={item} onClick={() => setKeywords((current) => current.filter((keyword) => keyword !== item))}>{item} <span aria-hidden="true">×</span></button>)}<input value={keywordInput} onChange={(event) => setKeywordInput(event.target.value)} onKeyDown={(event) => {
+    async function submit(event) {
+        event.preventDefault();
+        const pending = keywordInput.split(",").map((item) => item.trim()).filter(Boolean);
+        const nextKeywords = [...new Set([...keywords, ...pending])];
+        setKeywords(nextKeywords); setKeywordInput(""); setStatus("");
+        if (!city || !nextKeywords.length)
+            return setStatus("Choose a city and add at least one keyword.");
+        setSubmitting(true);
+        try {
+            const response = await fetch("/__directory-admin/scrapes/create", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ country, city, keywords: nextKeywords }) });
+            const body = await response.json();
+            if (!response.ok)
+                throw new Error(body.error || "Could not start the scrape.");
+            setStatus(body.result?.message || "Scrape requested. Results will appear here when the workflow finishes.");
+        }
+        catch (error) {
+            setStatus(error.message || "Could not start the scrape.");
+        }
+        finally {
+            setSubmitting(false);
+        }
+    }
+    return <section className="workspace-panel scrape-panel"><span className="crm-kicker">DATA COLLECTION</span><h1>Scrapes</h1><p>Prepare a location-based scrape request. Your active workspace and profile IDs are attached securely by the server.</p><form className="scrape-form" onSubmit={submit}><label>Country<select value={country} onChange={(event) => { setCountry(event.target.value); setCity(""); }}>{scrapeCountries.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label>City<select value={city} onChange={(event) => setCity(event.target.value)} required><option value="">Select a city</option>{cities.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label>Keywords<span className="scrape-tags">{keywords.map((item) => <button type="button" key={item} onClick={() => setKeywords((current) => current.filter((keyword) => keyword !== item))}>{item} <span aria-hidden="true">×</span></button>)}<input value={keywordInput} onChange={(event) => setKeywordInput(event.target.value)} onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === ",") {
                 event.preventDefault();
                 addKeywords(keywordInput);
             }
-        }} onBlur={() => addKeywords(keywordInput)} placeholder="e.g. dentist, orthodontist"/></span><small>Press Enter or comma to add a keyword.</small></label><input type="hidden" name="keywords" value={keywords.join(",")}/><PrimaryTextButton type="submit" disabled title="A scrape destination requires approved source, consent, and rate-limit rules.">Start a scrape</PrimaryTextButton></form></section>;
+        }} onBlur={() => addKeywords(keywordInput)} placeholder="e.g. dentist, orthodontist"/></span><small>Press Enter or comma to add a keyword.</small></label><input type="hidden" name="keywords" value={keywords.join(",")}/><PrimaryTextButton type="submit" disabled={submitting}>{submitting ? "Starting scrape…" : "Start a scrape"}</PrimaryTextButton>{status && <p className="scrape-status" role="status">{status}</p>}</form></section>;
 }
 function Panel({ section, practices }) {
     if (section === "clients")
