@@ -2,5 +2,6 @@ node_modules/
 dist/
 .env*
 !.env.example
+.dev.vars
 public/uploads/directory/*
 !public/uploads/directory/.gitkeep

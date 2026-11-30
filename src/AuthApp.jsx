@@ -1,24 +1,7 @@
 import { useEffect, useState } from "react";
-import { PrimaryTextButton, SecondaryTextButton } from "./components/Buttons";
-import { Workspace } from "./App";
+import { PrimaryTextButton } from "./components/Buttons";
+import Workspace from "./Workspace";
 
-async function authRequest(path, options) {
-  const response = await fetch(`/__directory-admin/auth/${path}`, { ...options, headers: { "Content-Type": "application/json" } });
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error || "Une erreur est survenue.");
-  return body;
-}
-
-function AuthScreen({ onAuthenticated }) {
-  const [mode, setMode] = useState("sign-in"); const [email, setEmail] = useState(""); const [password, setPassword] = useState(""); const [notice, setNotice] = useState(""); const [submitting, setSubmitting] = useState(false);
-  async function submit(event) { event.preventDefault(); setSubmitting(true); setNotice(""); try { const result = await authRequest(mode, { method: "POST", body: JSON.stringify({ email, password }) }); if (result.requiresConfirmation) setNotice("Vérifiez votre e-mail pour confirmer votre compte, puis connectez-vous."); else onAuthenticated(result.user); } catch (error) { setNotice(error.message); } finally { setSubmitting(false); } }
-  return <main className="auth-page"><section className="auth-card"><div><span className="crm-kicker">CLINIQPRO · OPERATIONS</span><h1>{mode === "sign-in" ? "Bienvenue" : "Créer votre espace"}</h1><p>{mode === "sign-in" ? "Connectez-vous à votre espace de travail sécurisé." : "Votre compte vous donne accès à votre espace CliniqPro."}</p></div><form onSubmit={submit}><label>Adresse e-mail<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label><label>Mot de passe<input type="password" autoComplete={mode === "sign-in" ? "current-password" : "new-password"} minLength="12" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>{notice && <p className="auth-notice" role="status">{notice}</p>}<PrimaryTextButton type="submit" disabled={submitting}>{submitting ? "Veuillez patienter…" : mode === "sign-in" ? "Se connecter" : "Créer mon compte"}</PrimaryTextButton></form><SecondaryTextButton onClick={() => { setMode(mode === "sign-in" ? "sign-up" : "sign-in"); setNotice(""); }}>{mode === "sign-in" ? "Créer un compte" : "J’ai déjà un compte"}</SecondaryTextButton></section></main>;
-}
-
-export default function AuthApp() {
-  const [state, setState] = useState({ loading: true, user: null });
-  useEffect(() => { authRequest("session").then((result) => setState({ loading: false, user: result.user })).catch(() => setState({ loading: false, user: null })); }, []);
-  if (state.loading) return <main className="auth-page"><p>Vérification de la session…</p></main>;
-  if (!state.user) return <AuthScreen onAuthenticated={(user) => setState({ loading: false, user })} />;
-  return <Workspace user={state.user} onSignOut={async () => { await authRequest("sign-out", { method: "POST" }); setState({ loading: false, user: null }); }} />;
-}
+async function authRequest(path, options) { const response = await fetch(`/__directory-admin/auth/${path}`, { ...options, headers: { "Content-Type": "application/json" } }); const body = await response.json(); if (!response.ok) { const error = new Error(body.error || "Something went wrong."); error.retryAfter = body.retryAfter; throw error; } return body; }
+function AuthScreen() { const [email, setEmail] = useState(""); const [notice, setNotice] = useState(""); const [noticeKind, setNoticeKind] = useState(""); const [submitting, setSubmitting] = useState(false); const [remaining, setRemaining] = useState(0); useEffect(() => { if (!remaining) return undefined; const timer = window.setTimeout(() => setRemaining((seconds) => Math.max(0, seconds - 1)), 1000); return () => window.clearTimeout(timer); }, [remaining]); async function submit(event) { event.preventDefault(); if (remaining) return; setSubmitting(true); setNotice(""); setNoticeKind(""); try { const result = await authRequest("magic-link", { method: "POST", body: JSON.stringify({ email }) }); setRemaining(result.retryAfter || 20); setNoticeKind("success"); setNotice("Check your inbox for a secure sign-in link. It may take a moment to arrive."); } catch (error) { if (error.retryAfter) setRemaining(error.retryAfter); setNoticeKind("error"); setNotice(error.message); } finally { setSubmitting(false); } } const disabled = submitting || remaining > 0; const buttonLabel = submitting ? "Sending link…" : remaining ? `Resend available in ${remaining}s` : "Email me a sign-in link"; return <main className="auth-page"><section className="auth-card"><div><span className="crm-kicker">CLINIQPRO · OPERATIONS</span><h1>Welcome back</h1><p>Enter your email and we’ll send you a secure sign-in link.</p></div><form onSubmit={submit}><label>Email address<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} disabled={disabled} required /></label>{notice && <p className={`auth-notice auth-notice-${noticeKind}`} role={noticeKind === "error" ? "alert" : "status"}>{notice}</p>}<PrimaryTextButton type="submit" disabled={disabled}>{buttonLabel}</PrimaryTextButton></form></section></main>; }
+export default function AuthApp() { const [state, setState] = useState({ loading: true, user: null }); useEffect(() => { authRequest("session").then((result) => setState({ loading: false, user: result.user })).catch(() => setState({ loading: false, user: null })); }, []); if (state.loading) return <main className="auth-page"><p>Checking your session…</p></main>; if (!state.user) return <AuthScreen />; return <Workspace user={state.user} onSignOut={async () => { await authRequest("sign-out", { method: "POST" }); setState({ loading: false, user: null }); }} />; }
