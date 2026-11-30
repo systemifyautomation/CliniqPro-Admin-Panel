@@ -3,27 +3,29 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Sign in to CliniqPro</title>
+    <title>Your secure sign-in link</title>
   </head>
-  <body style="margin:0;padding:0;background:#f4f8f6;font-family:Arial,Helvetica,sans-serif;color:#18352b;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f4f8f6;">
+  <body style="margin:0;padding:0;background-color:#f4f8f6;font-family:Arial,Helvetica,sans-serif;color:#18352b;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#f4f8f6">
       <tr>
         <td align="center" style="padding:40px 16px;">
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background:#ffffff;border:1px solid #d8e8df;border-radius:16px;overflow:hidden;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#ffffff;border:1px solid #d8e8df;">
             <tr>
-              <td style="padding:30px 36px 22px;background:#102f25;color:#ffffff;">
-                <div style="font-size:24px;line-height:30px;font-weight:700;">CliniqPro</div>
-                <div style="font-size:14px;line-height:20px;opacity:.82;margin-top:4px;">Operations workspace</div>
+              <td bgcolor="#000000" style="padding:30px 36px 22px;color:#ffffff;">
+                <div style="font-size:24px;line-height:30px;font-weight:700;">Scraping<span style="color:#177b5b;">.ma</span></div>
+                <div style="margin-top:4px;font-size:14px;line-height:20px;color:#d9ebe3;">Operations workspace</div>
               </td>
             </tr>
             <tr>
               <td style="padding:36px;">
                 <h1 style="margin:0 0 14px;font-size:25px;line-height:32px;color:#18352b;">Your secure sign-in link</h1>
-                <p style="margin:0 0 24px;font-size:16px;line-height:25px;color:#597066;">Use the button below to securely access your CliniqPro workspace. No password is required.</p>
+                <p style="margin:0 0 24px;font-size:16px;line-height:25px;color:#597066;">Use this one-time link to securely access your Scraping.ma workspace. No password is required.</p>
                 <table role="presentation" cellspacing="0" cellpadding="0" border="0">
                   <tr>
-                    <td bgcolor="#00A76F" style="border-radius:9px;">
-                      <a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&amp;type=email" style="display:inline-block;padding:14px 22px;font-size:16px;line-height:20px;font-weight:700;color:#ffffff;text-decoration:none;">Sign in to CliniqPro</a>
+                    <td align="center" bgcolor="#188967" style="border-radius:8px;">
+                      <a href="{{ .SiteURL }}/__directory-admin/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email" target="_blank" style="display:inline-block;padding:14px 22px;border:1px solid #188967;border-radius:8px;background-color:#188967;color:#ffffff !important;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:700;line-height:20px;text-align:center;text-decoration:none;">
+                        <span style="color:#ffffff;">Sign in to Scraping.ma</span>
+                      </a>
                     </td>
                   </tr>
                 </table>
@@ -31,7 +33,7 @@
               </td>
             </tr>
             <tr>
-              <td style="padding:19px 36px;background:#f4f8f6;border-top:1px solid #e2ece6;font-size:12px;line-height:18px;color:#597066;">CliniqPro · Internal operations platform</td>
+              <td bgcolor="#f4f8f6" style="padding:19px 36px;border-top:1px solid #e2ece6;font-size:12px;line-height:18px;color:#597066;">Scraping.ma &middot; Internal operations platform</td>
             </tr>
           </table>
         </td>

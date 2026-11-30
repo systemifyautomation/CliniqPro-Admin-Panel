@@ -12,7 +12,7 @@ The production app runs as a Cloudflare Worker: Vite's `dist` directory is serve
    ```
 
    Wrangler will request Cloudflare authorization and create the Worker.
-2. Add each secret in the Cloudflare dashboard under **Workers & Pages → cliniqpro-admin → Settings → Variables and Secrets**. Mark every value as **secret**:
+2. Add each secret in the Cloudflare dashboard under **Workers & Pages → scrapingma-admin → Settings → Variables and Secrets**. Mark every value as **secret**:
 
    ```text
    SUPABASE_URL
@@ -22,12 +22,12 @@ The production app runs as a Cloudflare Worker: Vite's `dist` directory is serve
    APP_URL
    ```
 
-   Set `APP_URL` to the final HTTPS Worker URL or custom domain, with no trailing slash.
+   Set `APP_URL` to the final HTTPS Worker URL or custom domain, with no trailing slash. For this deployment, use `https://app.scraping.ma`.
 3. Deploy once more: `npm run cf:deploy`.
 4. In Supabase Authentication → URL Configuration, add:
 
    ```text
-   https://your-domain.example/__directory-admin/auth/confirm
+   https://app.scraping.ma/__directory-admin/auth/confirm
    ```
 
    Set the Supabase Site URL to the same production `APP_URL`.

@@ -1,10 +1,13 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "cliniqpro-admin",
+  "name": "scrapingma-admin",
   "main": "worker/index.js",
   "compatibility_date": "2026-11-29",
+  "vars": {
+    "APP_URL": "https://app.scraping.ma"
+  },
   // Configure these as Cloudflare Worker secrets, never as plain-text vars:
-  // APP_URL, SUPABASE_URL, SUPABASE_SECRET_KEY,
+  // SUPABASE_URL, SUPABASE_SECRET_KEY,
   // N8N_SCRAPED_PLACES_WEBHOOK_URL, N8N_WEBHOOK_SECRET
   "assets": {
     "directory": "./dist",

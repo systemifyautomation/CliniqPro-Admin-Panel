@@ -1,7 +1,7 @@
 const cookieOptions = "HttpOnly; SameSite=Lax; Path=/; Secure; Max-Age=604800";
 
 function json(data, status = 200, headers = {}) {
-  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...headers } });
+  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers } });
 }
 
 function readCookies(request) {
@@ -11,18 +11,24 @@ function readCookies(request) {
 function sessionCookies(tokens) {
   if (!tokens?.access_token || !tokens?.refresh_token) return [];
   return [
-    `cliniqpro_access=${encodeURIComponent(tokens.access_token)}; ${cookieOptions}`,
-    `cliniqpro_refresh=${encodeURIComponent(tokens.refresh_token)}; ${cookieOptions}`,
+    `scrapingma_access=${encodeURIComponent(tokens.access_token)}; ${cookieOptions}`,
+    `scrapingma_refresh=${encodeURIComponent(tokens.refresh_token)}; ${cookieOptions}`,
   ];
 }
 
 function clearSessionCookies() {
-  return ["cliniqpro_access=; HttpOnly; SameSite=Lax; Path=/; Secure; Max-Age=0", "cliniqpro_refresh=; HttpOnly; SameSite=Lax; Path=/; Secure; Max-Age=0"];
+  return ["scrapingma_access=; HttpOnly; SameSite=Lax; Path=/; Secure; Max-Age=0", "scrapingma_refresh=; HttpOnly; SameSite=Lax; Path=/; Secure; Max-Age=0"];
 }
 
 function withCookies(response, cookies) {
   const headers = new Headers(response.headers);
   for (const cookie of cookies) headers.append("Set-Cookie", cookie);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+function noCache(response) {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "no-cache, max-age=0, must-revalidate");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
@@ -61,7 +67,7 @@ async function supabaseJson(env, path, options = {}) {
 }
 
 async function sessionFromRequest(request, env) {
-  const { cliniqpro_access: accessToken, cliniqpro_refresh: refreshToken } = readCookies(request);
+  const { scrapingma_access: accessToken, scrapingma_refresh: refreshToken } = readCookies(request);
   if (accessToken) {
     const response = await supabase(env, "/user", { headers: { Authorization: `Bearer ${accessToken}` } });
     if (response.ok) return { user: await response.json(), cookies: [] };
@@ -90,11 +96,24 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     try {
-      if (!path.startsWith("/__directory-admin/")) return env.ASSETS.fetch(request);
+      if (!path.startsWith("/__directory-admin/")) {
+        const response = await env.ASSETS.fetch(request);
+        return ["/", "/login", "/index.html"].includes(path) ? noCache(response) : response;
+      }
 
       if (path === "/__directory-admin/auth/session" && request.method === "GET") {
         const session = await sessionFromRequest(request, env);
-        return withCookies(json({ user: session ? publicUser(session.user) : null }), session?.cookies || (readCookies(request).cliniqpro_access ? clearSessionCookies() : []));
+        return withCookies(json({ user: session ? publicUser(session.user) : null }), session?.cookies || (readCookies(request).scrapingma_access ? clearSessionCookies() : []));
+      }
+
+      if (path === "/__directory-admin/auth/exchange" && request.method === "POST") {
+        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+        const { access_token: accessToken, refresh_token: refreshToken } = await payload(request);
+        if (typeof accessToken !== "string" || typeof refreshToken !== "string" || !accessToken || !refreshToken) return json({ error: "The sign-in link is incomplete or expired. Please request a new link." }, 400);
+        const response = await supabase(env, "/user", { headers: { Authorization: `Bearer ${accessToken}` } });
+        if (!response.ok) return json({ error: "The sign-in link is invalid or expired. Please request a new link." }, 401);
+        const user = await response.json();
+        return withCookies(json({ user: publicUser(user) }), sessionCookies({ access_token: accessToken, refresh_token: refreshToken }));
       }
 
       if (path === "/__directory-admin/auth/magic-link" && request.method === "POST") {
@@ -111,7 +130,7 @@ export default {
         const type = url.searchParams.get("type") || "email";
         if (!tokenHash) return new Response("Invalid or expired sign-in link.", { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } });
         const tokens = await supabaseJson(env, "/verify", { method: "POST", body: JSON.stringify({ token_hash: tokenHash, type }) });
-        return withCookies(Response.redirect(`${appUrl(env)}/`, 302), sessionCookies(tokens));
+        return noCache(withCookies(Response.redirect(`${appUrl(env)}/`, 302), sessionCookies(tokens)));
       }
 
       if (path === "/__directory-admin/auth/sign-out" && request.method === "POST") {
@@ -124,7 +143,7 @@ export default {
 
       if (path === "/__directory-admin/places" && request.method === "GET") {
         if (!env.N8N_SCRAPED_PLACES_WEBHOOK_URL) throw new Error("N8N_SCRAPED_PLACES_WEBHOOK_URL is not configured.");
-        const response = await fetch(env.N8N_SCRAPED_PLACES_WEBHOOK_URL, { headers: { Accept: "application/json", ...(env.N8N_WEBHOOK_SECRET ? { "X-Cliniqpro-Webhook-Secret": env.N8N_WEBHOOK_SECRET } : {}) } });
+        const response = await fetch(env.N8N_SCRAPED_PLACES_WEBHOOK_URL, { headers: { Accept: "application/json", ...(env.N8N_WEBHOOK_SECRET ? { "X-scrapingma-Webhook-Secret": env.N8N_WEBHOOK_SECRET } : {}) } });
         const raw = await response.text();
         if (!response.ok) throw new Error(`The places webhook returned ${response.status}.`);
         return withCookies(json({ places: placeList(JSON.parse(raw)) }), session.cookies);

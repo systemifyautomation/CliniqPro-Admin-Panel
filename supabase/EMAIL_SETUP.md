@@ -1,23 +1,24 @@
-# Branded sign-in email setup
+# Branded authentication email setup
 
-The application asks Supabase to send a passwordless magic link. Supabase, not the Vite app, sends the email. Configure these once in **Supabase Dashboard → Authentication → Email Templates**.
+Supabase, not the Vite app, sends authentication emails. Configure these once in **Supabase Dashboard -> Authentication -> Email Templates**.
 
-1. Open the **Magic Link** template, set the subject to `Your secure sign-in link to CliniqPro`, and replace its body with [`email-templates/magic-link.html`](email-templates/magic-link.html).
-2. In **Authentication → URL Configuration**, set the Site URL to the deployed `APP_URL` and add this exact Redirect URL:
+1. Open **Magic Link**, set the subject to `Your secure sign-in link to Scraping.ma`, replace the entire body with [`email-templates/magic-link.html`](email-templates/magic-link.html), then save. Do not edit only the button markup: a stale Supabase template can leave the link as a tiny, unstyled browser-default link.
+2. Open **Confirm signup**, set the subject to `Confirm your Scraping.ma account`, and paste [`email-templates/confirm-signup.html`](email-templates/confirm-signup.html).
+3. In **Authentication -> URL Configuration**, set the Site URL to the deployed `APP_URL` and allow this Redirect URL:
 
    ```text
-   https://your-app.example/__directory-admin/auth/confirm
+   https://app.scraping.ma/__directory-admin/auth/confirm
    ```
 
-   For local development, add `http://127.0.0.1:5173/__directory-admin/auth/confirm`.
-3. Set the same public application URL in `.env.local` as `APP_URL`. It must be HTTPS in production. Do not derive it from a request header.
-4. In **Authentication → SMTP Settings**, configure and verify a custom sender before inviting real users. The default Supabase sender is only suitable for limited testing.
-5. Send a test email, open it in a private browser window, and verify it creates a session and returns to the workspace.
+   For local development, also allow `http://localhost:5173/**` and `http://127.0.0.1:5173/**`. Supabase falls back to its Site URL (often `localhost:3000`) when the requested redirect URL is not allow-listed.
+4. Set the same public application URL in `.env.local` as `APP_URL`. It must be HTTPS in production. Do not derive it from a request header.
+5. In **Authentication -> SMTP Settings**, configure and verify the custom sender before inviting real users.
+6. Send a test of each template in a private browser window and verify the resulting session returns to the workspace.
 
-The login link must retain this exact Supabase syntax:
+The magic-link template must retain this exact Supabase syntax. It sends the hash to the Worker, which verifies it and writes the secure session cookies before redirecting to the workspace:
 
 ```html
-<a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&amp;type=email">Sign in</a>
+<a href="{{ .SiteURL }}/__directory-admin/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email">Sign in</a>
 ```
 
-Do not put Supabase secret keys, SMTP credentials, or real URLs in this repository.
+The sign-up confirmation template must retain `{{ .ConfirmationURL }}`. Do not put Supabase secret keys, SMTP credentials, or real URLs in this repository.

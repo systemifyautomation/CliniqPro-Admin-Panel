@@ -1,4 +1,4 @@
-# CliniqPro operations rules
+# Scraping.ma operations rules
 
 - Follow `SKILL.md` for visual and component consistency.
 - This folder must stay runnable independently of the parent repository.

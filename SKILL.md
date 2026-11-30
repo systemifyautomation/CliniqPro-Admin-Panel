@@ -1,11 +1,11 @@
 ---
-name: cliniqpro-ui-standards
-description: Standardize CliniqPro React pages by composing existing buttons, pricing cards, the comparison table, learn-more cards, discover/video cards, and the footer. Use for any CliniqPro page UI work.
+name: scrapingma-ui-standards
+description: Standardize Scraping.ma React pages by composing existing buttons, pricing cards, the comparison table, learn-more cards, discover/video cards, and the footer. Use for any Scraping.ma page UI work.
 ---
 
-# CliniqPro UI Standards
+# Scraping.ma UI Standards
 
-Use this guide when a CliniqPro page needs a CTA, pricing card(s), plan comparison, related-content cards, a discover/video list, or the public footer.
+Use this guide when a Scraping.ma page needs a CTA, pricing card(s), plan comparison, related-content cards, a discover/video list, or the public footer.
 
 Compose the shared components below. Do not recreate their markup, icons, styles, or nearly identical page-local variants.
 
