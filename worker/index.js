@@ -214,6 +214,18 @@ function templatePayload(body, channel) {
   if (typeof body?.content !== "string" || !body.content.trim() || body.content.length > 100000 || typeof body.isHtml !== "boolean" || typeof body.isArabic !== "boolean" || (channel !== "email" && body.isHtml)) return null;
   return { content: body.content, is_html: body.isHtml, is_arabic: body.isArabic };
 }
+const defaultClientSettings = { stages: ["Onboarding", "Active", "Paused", "Completed"], currency: "MAD", paymentTermsDays: 30, invoiceTemplate: { prefix: "INV", dueNote: "Payment is due within 30 days.", footer: "Thank you for your business." } };
+function clientSettingsPayload(body) {
+  const settings = body?.settings;
+  if (!settings || typeof settings !== "object" || Array.isArray(settings) || !Array.isArray(settings.stages) || settings.stages.length < 1 || settings.stages.length > 20 || typeof settings.currency !== "string" || !/^[A-Za-z]{3}$/.test(settings.currency) || !Number.isInteger(settings.paymentTermsDays) || settings.paymentTermsDays < 0 || settings.paymentTermsDays > 365 || !settings.invoiceTemplate || typeof settings.invoiceTemplate !== "object" || Array.isArray(settings.invoiceTemplate)) return null;
+  const stages = settings.stages.map((stage) => typeof stage === "string" ? stage.trim().slice(0, 80) : "").filter(Boolean);
+  if (stages.length !== settings.stages.length || new Set(stages.map((stage) => stage.toLowerCase())).size !== stages.length) return null;
+  const prefix = typeof settings.invoiceTemplate.prefix === "string" ? settings.invoiceTemplate.prefix.trim().slice(0, 20) : "";
+  const dueNote = typeof settings.invoiceTemplate.dueNote === "string" ? settings.invoiceTemplate.dueNote.trim().slice(0, 500) : "";
+  const footer = typeof settings.invoiceTemplate.footer === "string" ? settings.invoiceTemplate.footer.trim().slice(0, 1000) : "";
+  if (!prefix) return null;
+  return { stages, currency: settings.currency.toUpperCase(), paymentTermsDays: settings.paymentTermsDays, invoiceTemplate: { prefix, dueNote, footer } };
+}
 async function supabasePractices(env, requestUrl, teamId) {
   const page = queryNumber(requestUrl.searchParams.get("page"), 1, 100000); const pageSize = queryNumber(requestUrl.searchParams.get("pageSize"), 25, 100);
   const params = new URLSearchParams({ select: "*,prospect_workflows(stage_states,notes)", order: "title.asc", limit: String(pageSize), offset: String((page - 1) * pageSize), team_id: `eq.${teamId}` });
@@ -384,6 +396,20 @@ export default {
         }
         await supabaseDatabase(env, `/${table}?id=eq.${encodeURIComponent(recordId)}&team_id=eq.${encodeURIComponent(activeTeamId)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
         return withCookies(json({ ok: true }), session.cookies);
+      }
+
+      if (path === "/__directory-admin/client-settings" && ["GET", "PUT"].includes(request.method)) {
+        if (request.method === "PUT" && !requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+        const memberships = await ensureWorkspace(env, session.user); const profile = await profileFor(env, session.user.id); const activeMembership = memberships.find((membership) => membership.team_id === profile?.active_team_id) || memberships[0];
+        if (request.method === "GET") {
+          const teams = await supabaseDatabase(env, `/teams?select=client_settings&id=eq.${encodeURIComponent(activeMembership.team_id)}&limit=1`);
+          return withCookies(json({ settings: teams[0]?.client_settings && typeof teams[0].client_settings === "object" ? { ...defaultClientSettings, ...teams[0].client_settings, invoiceTemplate: { ...defaultClientSettings.invoiceTemplate, ...(teams[0].client_settings.invoiceTemplate || {}) } } : defaultClientSettings }), session.cookies);
+        }
+        if (!["owner", "admin"].includes(activeMembership?.role)) return json({ error: "Only workspace owners and admins can update Client settings." }, 403);
+        const settings = clientSettingsPayload(await payload(request));
+        if (!settings) return json({ error: "Provide valid Client stages, payment defaults, and invoice template settings." }, 400);
+        await supabaseDatabase(env, `/teams?id=eq.${encodeURIComponent(activeMembership.team_id)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ client_settings: settings }) });
+        return withCookies(json({ settings }), session.cookies);
       }
 
       if (path === "/__directory-admin/stages" && request.method === "GET") {

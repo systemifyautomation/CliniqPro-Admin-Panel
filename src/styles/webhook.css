@@ -33,6 +33,9 @@
   box-shadow: none;
 }
 
+.crm-stage-picker { margin: 16px 0 18px; padding: 0; border: 0; }.crm-stage-picker legend { margin-bottom: 9px; color: #29483c; font-size: 12px; font-weight: 800; }.crm-stage-picker > div { display: flex; flex-wrap: wrap; gap: 8px; }.crm-stage-picker button { padding: 9px 12px; border: 1px solid #b9d6c7; border-radius: 7px; background: #fff; color: #29483c; font: 700 12px/1 inherit; cursor: pointer; }.crm-stage-picker button.selected, .crm-stage-picker button:hover { border-color: #087443; background: #087443; color: #fff; }
+.crm-prospect-location { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 14px; margin: 0 0 16px; }.crm-prospect-location p { min-width: 0; margin: 0; color: #637b70; }.crm-prospect-location .btn { flex: 0 0 auto; padding: 10px 14px; box-shadow: none; }
+
 .crm-detail-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -86,6 +89,7 @@
   .crm-detail-grid {
     grid-template-columns: 1fr;
   }
+  .crm-prospect-location { align-items: flex-start; }
 }
 
 /* English workspace shell */
@@ -127,3 +131,9 @@
 
 /* Consistent app select controls: a calm field, a clear focus state, and room around the chevron. */
 .app-shell select { width: 100%; min-height: 42px; padding: 10px 50px 10px 12px !important; border: 1px solid #c7ddd2; border-radius: 8px; appearance: none; background-color: #fff; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%233d6858' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.8'/%3E%3C/svg%3E"); background-position: right 18px center; background-repeat: no-repeat; background-size: 16px; color: #203a30; cursor: pointer; box-shadow: 0 1px 2px rgba(18, 71, 51, .03); transition: border-color .18s, box-shadow .18s, background-color .18s; }.app-shell select:hover { border-color: #94c9b0; background-color: #fcfffd; }.app-shell select:focus { outline: 0; border-color: #087443; box-shadow: 0 0 0 3px rgba(8, 116, 67, .14); }.app-shell select:disabled { cursor: not-allowed; background-color: #f4f8f6; color: #7b9086; }.app-shell select option { background: #fff; color: #203a30; font: inherit; }
+
+/* Stage dragging keeps the destination legible before the item is released. */
+.stage-settings-list > div { position: relative; transition: transform .18s ease, background-color .18s ease, box-shadow .18s ease, opacity .18s ease; }.stage-settings-list > div.stage-row-dragging { z-index: 1; opacity: .62; transform: scale(.985); box-shadow: 0 8px 20px rgba(19, 68, 51, .12); }.stage-drop-target { outline: 0; background: #f0fbf5; transform: translateY(2px); }.stage-drop-target::before { position: absolute; z-index: 2; top: -6px; right: 0; left: 0; height: 3px; border-radius: 999px; background: #087443; box-shadow: 0 0 0 4px rgba(8, 116, 67, .12); content: ""; animation: stage-drop-pulse .8s ease-in-out infinite alternate; }.stage-drop-target .stage-drag-handle { color: #087443; }@keyframes stage-drop-pulse { from { opacity: .55; transform: scaleX(.94); } to { opacity: 1; transform: scaleX(1); } }
+
+.client-stage-list { display: grid; gap: 9px; }.client-stage-list > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }.client-stage-list input, .client-settings-grid input, .invoice-template-settings input, .invoice-template-settings textarea { width: 100%; min-height: 42px; margin: 0; padding: 10px 12px; border: 1px solid #cfe0d7; border-radius: 8px; background: #fff; color: #203a30; font: inherit; }.client-stage-list .btn { min-height: 42px; padding-inline: 10px; }.client-settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }.client-settings-grid label, .invoice-template-settings label { display: grid; gap: 7px; margin: 0; color: #29483c; font-size: 13px; font-weight: 700; }.invoice-template-settings { display: grid; gap: 14px; margin-top: 22px; }.invoice-template-settings h3 { margin: 0 0 -2px; font-size: 15px; }.invoice-template-settings textarea { min-height: 74px; resize: vertical; }.client-stage-list input:focus, .client-settings-grid input:focus, .invoice-template-settings input:focus, .invoice-template-settings textarea:focus { outline: 0; border-color: #087443; box-shadow: 0 0 0 3px rgba(8, 116, 67, .12); }
+@media (max-width: 760px) { .client-stage-list > div, .client-settings-grid { grid-template-columns: 1fr; }.client-stage-list .btn { width: 100%; justify-content: center; } }
