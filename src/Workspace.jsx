@@ -56,7 +56,6 @@ function Panel({ section, practices }) {
     return <TemplatePanel section={section}/>;
 }
 export default function Workspace({ user, onSignOut }) {
-    const avatarKey = `scrapingma-profile-image-${user.id}`;
     const stagesKey = `scrapingma-stages-${user.id}`;
     const [stages, setStages] = useState(() => readStages(stagesKey));
     const [items, setItems] = useState([]);
@@ -68,10 +67,14 @@ export default function Workspace({ user, onSignOut }) {
     const [statusFilter, setStatusFilter] = useState("");
     const [section, setSection] = useState(() => sectionForPath(window.location.pathname));
     const [collapsed, setCollapsed] = useState(false);
+    const [settingsDirty, setSettingsDirty] = useState(false);
     const [message, setMessage] = useState("");
     const [loadingPlaces, setLoadingPlaces] = useState(true);
-    const [avatar, setAvatar] = useState(() => localStorage.getItem(avatarKey) || "");
-    useEffect(() => { const onPopState = () => setSection(sectionForPath(window.location.pathname)); window.addEventListener("popstate", onPopState); return () => window.removeEventListener("popstate", onPopState); }, []);
+    const [avatar, setAvatar] = useState("");
+    useEffect(() => { const onSettingsDirtyChange = (event) => setSettingsDirty(Boolean(event.detail)); window.addEventListener("settings-dirty-change", onSettingsDirtyChange); return () => window.removeEventListener("settings-dirty-change", onSettingsDirtyChange); }, []);
+    useEffect(() => { const onPopState = () => { const nextSection = sectionForPath(window.location.pathname); if (section === "settings" && settingsDirty && nextSection !== "settings") { if (!window.confirm("You have unsaved stage changes. Leave Settings without saving them?")) { window.history.pushState(null, "", "/settings"); return; } setSettingsDirty(false); } setSection(nextSection); }; window.addEventListener("popstate", onPopState); return () => window.removeEventListener("popstate", onPopState); }, [section, settingsDirty]);
+    useEffect(() => { if (section !== "settings" || !settingsDirty)
+        return; const onBeforeUnload = (event) => { event.preventDefault(); event.returnValue = ""; }; window.addEventListener("beforeunload", onBeforeUnload); return () => window.removeEventListener("beforeunload", onBeforeUnload); }, [section, settingsDirty]);
     useEffect(() => { fetch("/__directory-admin/stages", { headers: { Accept: "application/json" }, cache: "no-store" }).then(async (response) => { const body = await response.json(); if (!response.ok)
         throw new Error(body.error); return body.stages; }).then(async (storedStages) => { if (storedStages.length)
         return storedStages; const idResponse = await fetch("/__directory-admin/stages/ids", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ names: defaultStageNames }) }); const idBody = await idResponse.json(); if (!idResponse.ok)
@@ -97,16 +100,33 @@ export default function Workspace({ user, onSignOut }) {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
             return;
         event.preventDefault();
+        if (section === "settings" && settingsDirty && item.id !== "settings") {
+            if (!window.confirm("You have unsaved stage changes. Leave Settings without saving them?"))
+                return;
+            setSettingsDirty(false);
+        }
         if (window.location.pathname !== item.path)
             window.history.pushState(null, "", item.path);
         setSection(item.id);
     }
-    function upload(file) {
-        if (!file || !file.type.startsWith("image/") || file.size > 2 * 1024 * 1024)
+    useEffect(() => { fetch("/__directory-admin/profile", { headers: { Accept: "application/json" }, cache: "no-store" }).then(async (response) => { const body = await response.json(); if (!response.ok)
+        throw new Error(body.error); return body; }).then((profile) => setAvatar(profile.avatarUrl || "")).catch((error) => setMessage(error.message || "Could not load profile image.")); }, []);
+    async function upload(file) {
+        if (!file || !["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 2 * 1024 * 1024) {
+            setMessage("Upload a PNG, JPEG, or WebP image up to 2 MB.");
             return;
-        const reader = new FileReader();
-        reader.onload = () => { const image = String(reader.result); setAvatar(image); localStorage.setItem(avatarKey, image); };
-        reader.readAsDataURL(file);
+        }
+        const form = new FormData(); form.append("avatar", file);
+        try {
+            const response = await fetch("/__directory-admin/profile/avatar", { method: "POST", body: form }); const body = await response.json();
+            if (!response.ok)
+                throw new Error(body.error);
+            setAvatar(body.avatarUrl || "");
+            setMessage("Profile image saved.");
+        }
+        catch (error) {
+            setMessage(error.message || "Could not save profile image.");
+        }
     }
     async function saveStages(nextStages) { const next = nextStages.map((stage) => ({ ...stage, name: stage.name.trim() })).filter((stage, index, all) => stage.name && all.findIndex((item) => item.name.toLowerCase() === stage.name.toLowerCase()) === index); if (!next.length)
         return; const response = await fetch("/__directory-admin/stages", { method: "PUT", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ stages: next }) }); const body = await response.json(); if (!response.ok) {

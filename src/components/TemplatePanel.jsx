@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PrimaryTextButton, SecondaryTextButton } from "./Buttons";
 
 const defaultText = "Hello {{name}}, we would like to introduce you to Scraping.ma.";
@@ -10,12 +10,45 @@ export default function TemplatePanel({ section }) {
   const [isHtml, setIsHtml] = useState(false);
   const [content, setContent] = useState(defaultText);
   const [showPreview, setShowPreview] = useState(false);
+  const [saveState, setSaveState] = useState("");
+  const [saving, setSaving] = useState(false);
+  const channel = isEmail ? "email" : "whatsapp";
   const direction = isArabic ? "rtl" : "ltr";
+
+  useEffect(() => {
+    let active = true;
+    fetch(`/__directory-admin/templates/${channel}`, { headers: { Accept: "application/json" }, cache: "no-store" }).then(async (response) => {
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error);
+      return body.template;
+    }).then((template) => {
+      if (!active || !template) return;
+      setContent(template.content);
+      setIsHtml(Boolean(template.is_html));
+      setIsArabic(Boolean(template.is_arabic));
+    }).catch((error) => { if (active) setSaveState(error.message || "Could not load this template."); });
+    return () => { active = false; };
+  }, [channel]);
 
   function setFormat(nextIsHtml) {
     setIsHtml(nextIsHtml);
     setContent(nextIsHtml ? defaultHtml : defaultText);
     setShowPreview(false);
+  }
+
+  async function saveTemplate() {
+    setSaving(true);
+    setSaveState("");
+    try {
+      const response = await fetch(`/__directory-admin/templates/${channel}`, { method: "PUT", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ content, isHtml, isArabic }) });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error);
+      setSaveState("Template saved.");
+    } catch (error) {
+      setSaveState(error.message || "Could not save this template.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return <section className="workspace-panel template-panel">
@@ -32,8 +65,9 @@ export default function TemplatePanel({ section }) {
     {isHtml && <p className="template-helper">HTML is rendered only inside the preview.</p>}
     <div className="template-actions">
       {isEmail && <SecondaryTextButton type="button" onClick={() => setShowPreview((current) => !current)} aria-expanded={showPreview}>{showPreview ? "Hide preview" : "Preview email"}</SecondaryTextButton>}
-      <PrimaryTextButton disabled>Save template</PrimaryTextButton>
+      <PrimaryTextButton type="button" disabled={saving || !content.trim()} onClick={saveTemplate}>{saving ? "Saving…" : "Save template"}</PrimaryTextButton>
     </div>
+    {saveState && <p className="settings-status" role="status">{saveState}</p>}
     {isEmail && showPreview && <section className="template-preview" dir={direction} lang={isArabic ? "ar" : undefined}><span className="crm-kicker">EMAIL PREVIEW</span><div className="template-preview-body">{isHtml ? <iframe title="Email template preview" sandbox="" srcDoc={content} /> : <p>{content}</p>}</div></section>}
   </section>;
 }

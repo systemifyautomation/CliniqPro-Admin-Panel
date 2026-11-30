@@ -88,6 +88,18 @@ async function supabaseDatabase(env, path, options = {}) {
   return body;
 }
 
+async function supabaseStorage(env, path, options = {}) {
+  const url = env.SUPABASE_URL?.trim().replace(/\/$/, "");
+  const key = env.SUPABASE_SECRET_KEY?.trim();
+  if (!url || !key) throw new Error("Profile storage is temporarily unavailable. Please contact the administrator.");
+  const response = await fetch(`${url}/storage/v1${path}`, {
+    ...options,
+    headers: { apikey: key, Authorization: `Bearer ${key}`, ...(options.headers || {}) },
+  });
+  if (!response.ok) throw new Error("Could not save the profile image.");
+  return response;
+}
+
 async function userExists(env, email) {
   return Boolean(await supabaseDatabase(env, "/rpc/auth_user_exists", { method: "POST", body: JSON.stringify({ candidate_email: email }) }));
 }
@@ -119,7 +131,7 @@ async function membershipsFor(env, profileId) {
 }
 
 async function profileFor(env, profileId) {
-  const rows = await supabaseDatabase(env, `/Profiles?select=id,active_team_id&id=eq.${encodeURIComponent(profileId)}&limit=1`);
+  const rows = await supabaseDatabase(env, `/Profiles?select=id,active_team_id,avatar_url&id=eq.${encodeURIComponent(profileId)}&limit=1`);
   return rows[0] || null;
 }
 
@@ -197,6 +209,10 @@ function editableChanges(resource, changes) {
   const normalized = Object.fromEntries(entries.map(([field, value]) => [field, typeof value === "string" ? value.trim().slice(0, 10000) : value]));
   if (Object.hasOwn(normalized, "amount") && (!Number.isFinite(Number(normalized.amount)) || Number(normalized.amount) < 0)) return null;
   return normalized;
+}
+function templatePayload(body, channel) {
+  if (typeof body?.content !== "string" || !body.content.trim() || body.content.length > 100000 || typeof body.isHtml !== "boolean" || typeof body.isArabic !== "boolean" || (channel !== "email" && body.isHtml)) return null;
+  return { content: body.content, is_html: body.isHtml, is_arabic: body.isArabic };
 }
 async function supabasePractices(env, requestUrl, teamId) {
   const page = queryNumber(requestUrl.searchParams.get("page"), 1, 100000); const pageSize = queryNumber(requestUrl.searchParams.get("pageSize"), 25, 100);
@@ -311,6 +327,40 @@ export default {
 
       const session = await sessionFromRequest(request, env);
       if (!session) return withCookies(json({ error: "Authentication required." }, 401), clearSessionCookies());
+
+      if (path === "/__directory-admin/profile" && request.method === "GET") {
+        const profile = await profileFor(env, session.user.id);
+        if (!profile) return json({ error: "Your profile is not ready yet. Contact an administrator to finish the profile setup." }, 404);
+        return withCookies(json({ avatarUrl: profile.avatar_url || null }), session.cookies);
+      }
+
+      if (path === "/__directory-admin/profile/avatar" && request.method === "POST") {
+        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+        const profile = await profileFor(env, session.user.id);
+        if (!profile) return json({ error: "Your profile is not ready yet. Contact an administrator to finish the profile setup." }, 404);
+        const form = await request.formData(); const avatar = form.get("avatar"); const allowedTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
+        if (!avatar || typeof avatar.arrayBuffer !== "function" || !allowedTypes.has(avatar.type) || avatar.size > 2 * 1024 * 1024) return json({ error: "Upload a PNG, JPEG, or WebP image up to 2 MB." }, 400);
+        await supabaseStorage(env, `/object/profile-avatars/${encodeURIComponent(session.user.id)}/avatar`, { method: "POST", headers: { "Content-Type": avatar.type, "x-upsert": "true" }, body: await avatar.arrayBuffer() });
+        const avatarUrl = `${env.SUPABASE_URL.trim().replace(/\/$/, "")}/storage/v1/object/public/profile-avatars/${encodeURIComponent(session.user.id)}/avatar?v=${Date.now()}`;
+        await supabaseDatabase(env, `/Profiles?id=eq.${encodeURIComponent(session.user.id)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ avatar_url: avatarUrl }) });
+        return withCookies(json({ avatarUrl }), session.cookies);
+      }
+
+      const templateMatch = path.match(/^\/__directory-admin\/templates\/(email|whatsapp)$/);
+      if (templateMatch && ["GET", "PUT"].includes(request.method)) {
+        if (request.method === "PUT" && !requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+        const channel = templateMatch[1]; const memberships = await ensureWorkspace(env, session.user); const profile = await profileFor(env, session.user.id); const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
+        if (request.method === "GET") {
+          const templates = await supabaseDatabase(env, `/message_templates?select=id,content,is_html,is_arabic,updated_at&team_id=eq.${encodeURIComponent(activeTeamId)}&channel=eq.${channel}&limit=1`);
+          return withCookies(json({ template: templates[0] || null }), session.cookies);
+        }
+        const nextTemplate = templatePayload(await payload(request), channel);
+        if (!nextTemplate) return json({ error: "Provide valid template content and settings." }, 400);
+        const existing = await supabaseDatabase(env, `/message_templates?select=id&team_id=eq.${encodeURIComponent(activeTeamId)}&channel=eq.${channel}&limit=1`);
+        if (existing.length) await supabaseDatabase(env, `/message_templates?id=eq.${encodeURIComponent(existing[0].id)}&team_id=eq.${encodeURIComponent(activeTeamId)}`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ ...nextTemplate, updated_by: session.user.id }) });
+        else await supabaseDatabase(env, "/message_templates", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ ...nextTemplate, team_id: activeTeamId, channel, created_by: session.user.id, updated_by: session.user.id }) });
+        return withCookies(json({ ok: true }), session.cookies);
+      }
 
       const recordMatch = path.match(/^\/__directory-admin\/(prospects|clients|client-payments|client-follow-ups|client-deliverables)\/([0-9a-f-]{36})$/i);
       if (recordMatch && ["PATCH", "DELETE"].includes(request.method)) {
