@@ -1724,9 +1724,6 @@ export default function Workspace({ user, onSignOut }) {
                         href={webUrl(value(selected.raw, ["cliniqpro_url"]))}
                       />
                     )}
-                    </div>
-                  </div>
-                  <div className="crm-detail-actions">
                     {prospectWhatsappHref && (
                       <ProspectIconAction
                         name="whatsapp"
@@ -1734,6 +1731,9 @@ export default function Workspace({ user, onSignOut }) {
                         href={prospectWhatsappHref}
                       />
                     )}
+                    </div>
+                  </div>
+                  <div className="crm-detail-actions">
                     {webUrl(value(selected.raw, ["website"])) && (
                       <SecondaryTextButton
                         href={webUrl(value(selected.raw, ["website"]))}
@@ -1743,26 +1743,28 @@ export default function Workspace({ user, onSignOut }) {
                         Visit website
                       </SecondaryTextButton>
                     )}
-                    <ProspectIconAction
-                      name="notes"
-                      label={`Notes${selected.notes.length ? ` (${selected.notes.length})` : ""}`}
+                    <SecondaryTextButton
+                      type="button"
                       onClick={() => {
                         setNoteDraft("");
                         setNoteState("");
                         setNotesOpen(true);
                       }}
-                    />
-                    <ProspectIconAction
-                      name={selected.isPaused ? "resume" : "pause"}
-                      label={selected.isPaused ? "Resume prospect" : "Pause prospect"}
+                    >
+                      Notes{selected.notes.length ? ` (${selected.notes.length})` : ""}
+                    </SecondaryTextButton>
+                    <SecondaryTextButton
+                      type="button"
                       onClick={() => setProspectPaused(!selected.isPaused)}
-                    />
-                    <ProspectIconAction
-                      name="delete"
-                      label="Delete prospect"
+                    >
+                      {selected.isPaused ? "Resume prospect" : "Pause prospect"}
+                    </SecondaryTextButton>
+                    <SecondaryTextButton
                       className="prospect-delete-action"
                       onClick={deleteProspect}
-                    />
+                    >
+                      Delete prospect
+                    </SecondaryTextButton>
                   </div>
                   <dl className="crm-detail-grid">
                     {detail
@@ -2002,7 +2004,6 @@ export default function Workspace({ user, onSignOut }) {
                           href={webUrl(value(selected.raw, ["cliniqpro_url"]))}
                         />
                       )}
-                      </div>
                       {prospectWhatsappHref && (
                         <ProspectIconAction
                           name="whatsapp"
@@ -2010,6 +2011,7 @@ export default function Workspace({ user, onSignOut }) {
                           href={prospectWhatsappHref}
                         />
                       )}
+                      </div>
                       {webUrl(value(selected.raw, ["website"])) && (
                         <SecondaryTextButton
                           href={webUrl(value(selected.raw, ["website"]))}
