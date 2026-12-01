@@ -94,7 +94,7 @@ function ProspectActionIcon({ name }) {
     resume: <path d="m9 6 8 6-8 6Z" />,
     delete: <><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5" /></>,
   };
-  return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">{paths[name]}</svg>;
+  return <svg className={`prospect-action-${name}`} viewBox="0 0 24 24" aria-hidden="true" focusable="false">{paths[name]}</svg>;
 }
 function ProspectIconAction({ name, label, href, onClick, className = "" }) {
   const props = { className: `prospect-icon-action ${className}`, "aria-label": label, title: label };
