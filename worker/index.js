@@ -240,7 +240,16 @@ function scrapeRequestPayload(body) {
 function scrapeWebhookHeaders(env) {
   const secret = env.N8N_WEBHOOK_SECRET?.trim();
   if (!secret) throw new Error("The scrape webhook secret is not configured.");
-  return { "Content-Type": "application/json", Accept: "application/json", "X-scrapingma-Webhook-Secret": secret };
+  return {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+    // n8n header authentication can be configured with either a named
+    // header or a Bearer token. Send the configured server-only secret in
+    // both forms; it is never exposed to the browser.
+    Authorization: `Bearer ${secret}`,
+    "X-N8N-Webhook-Secret": secret,
+    "X-scrapingma-Webhook-Secret": secret,
+  };
 }
 function claimScrapeRequestCooldown(teamId, profileId) {
   const cooldownKey = `${teamId}:${profileId}`;
@@ -267,7 +276,9 @@ async function setScrapeRequestStatus(env, scrapeRequestId, status) {
   await supabaseDatabase(env, `/scrape_requests?id=eq.${encodeURIComponent(scrapeRequestId)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status }) });
 }
 async function requestScrape(env, input, teamId, profileId, scrapeRequestId) {
-  const webhookUrl = env.N8N_CREATE_SCRAPE_WEBHOOK_URL?.trim();
+  // N8N_SCRAPED_PLACES_WEBHOOK_URL is the established deployment name.
+  // Keep N8N_CREATE_SCRAPE_WEBHOOK_URL as the clearer alias for new installs.
+  const webhookUrl = (env.N8N_CREATE_SCRAPE_WEBHOOK_URL || env.N8N_SCRAPED_PLACES_WEBHOOK_URL)?.trim();
   if (!webhookUrl) throw new Error("The scrape webhook URL is not configured.");
   const response = await fetch(webhookUrl, { method: "POST", headers: scrapeWebhookHeaders(env), body: JSON.stringify({ ...input, team_id: teamId, profile_id: profileId, scrape_request_id: scrapeRequestId }) });
   const raw = await response.text();
