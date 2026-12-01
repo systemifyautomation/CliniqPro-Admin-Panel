@@ -2,11 +2,24 @@ const cookieOptions = "HttpOnly; SameSite=Lax; Path=/; Secure; Max-Age=604800";
 const scrapeRequestCooldowns = new Map();
 
 function json(data, status = 200, headers = {}) {
-  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers } });
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...headers,
+    },
+  });
 }
 
 function readCookies(request) {
-  return Object.fromEntries((request.headers.get("Cookie") || "").split(";").map((item) => item.trim().split(/=(.*)/s)).filter(([key]) => key).map(([key, value]) => [key, decodeURIComponent(value || "")]));
+  return Object.fromEntries(
+    (request.headers.get("Cookie") || "")
+      .split(";")
+      .map((item) => item.trim().split(/=(.*)/s))
+      .filter(([key]) => key)
+      .map(([key, value]) => [key, decodeURIComponent(value || "")]),
+  );
 }
 
 function sessionCookies(tokens) {
@@ -18,19 +31,30 @@ function sessionCookies(tokens) {
 }
 
 function clearSessionCookies() {
-  return ["scrapingma_access=; HttpOnly; SameSite=Lax; Path=/; Secure; Max-Age=0", "scrapingma_refresh=; HttpOnly; SameSite=Lax; Path=/; Secure; Max-Age=0"];
+  return [
+    "scrapingma_access=; HttpOnly; SameSite=Lax; Path=/; Secure; Max-Age=0",
+    "scrapingma_refresh=; HttpOnly; SameSite=Lax; Path=/; Secure; Max-Age=0",
+  ];
 }
 
 function withCookies(response, cookies) {
   const headers = new Headers(response.headers);
   for (const cookie of cookies) headers.append("Set-Cookie", cookie);
-  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 function noCache(response) {
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", "no-cache, max-age=0, must-revalidate");
-  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 function requestIsSameOrigin(request) {
@@ -40,7 +64,8 @@ function requestIsSameOrigin(request) {
 
 function appUrl(env, request) {
   const requestUrl = new URL(request.url);
-  if (["localhost", "127.0.0.1", "::1"].includes(requestUrl.hostname)) return requestUrl.origin;
+  if (["localhost", "127.0.0.1", "::1"].includes(requestUrl.hostname))
+    return requestUrl.origin;
   const value = env.APP_URL?.trim().replace(/\/$/, "");
   if (!value) throw new Error("APP_URL is not configured.");
   const parsed = new URL(value);
@@ -49,29 +74,44 @@ function appUrl(env, request) {
 }
 
 async function payload(request) {
-  try { return await request.json(); } catch { return {}; }
+  try {
+    return await request.json();
+  } catch {
+    return {};
+  }
 }
 
 async function supabase(env, path, options = {}) {
   const url = env.SUPABASE_URL?.trim().replace(/\/$/, "");
   const key = env.SUPABASE_SECRET_KEY?.trim();
-  if (!url || !key) throw new Error("Authentication is temporarily unavailable. Please contact the administrator.");
+  if (!url || !key)
+    throw new Error(
+      "Authentication is temporarily unavailable. Please contact the administrator.",
+    );
   return fetch(`${url}/auth/v1${path}`, {
     ...options,
-    headers: { apikey: key, "Content-Type": "application/json", ...(options.headers || {}) },
+    headers: {
+      apikey: key,
+      "Content-Type": "application/json",
+      ...(options.headers || {}),
+    },
   });
 }
 
 async function supabaseJson(env, path, options = {}) {
   const response = await supabase(env, path, options);
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.msg || body.message || "Could not reach Supabase.");
+  if (!response.ok)
+    throw new Error(body.msg || body.message || "Could not reach Supabase.");
   return body;
 }
 
 function clientIp(request) {
   const direct = request.headers.get("CF-Connecting-IP")?.trim();
-  const forwarded = request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim();
+  const forwarded = request.headers
+    .get("X-Forwarded-For")
+    ?.split(",")[0]
+    ?.trim();
   const ip = direct || forwarded;
   return ip && /^[0-9a-fA-F:.]{3,45}$/.test(ip) ? ip : null;
 }
@@ -79,30 +119,53 @@ function clientIp(request) {
 async function supabaseDatabase(env, path, options = {}) {
   const url = env.SUPABASE_URL?.trim().replace(/\/$/, "");
   const key = env.SUPABASE_SECRET_KEY?.trim();
-  if (!url || !key) throw new Error("Authentication is temporarily unavailable. Please contact the administrator.");
+  if (!url || !key)
+    throw new Error(
+      "Authentication is temporarily unavailable. Please contact the administrator.",
+    );
   const response = await fetch(`${url}/rest/v1${path}`, {
     ...options,
-    headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...(options.headers || {}) },
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+      ...(options.headers || {}),
+    },
   });
   const body = await response.json().catch(() => null);
-  if (!response.ok) throw new Error("Authentication audit storage is unavailable. Please contact the administrator.");
+  if (!response.ok)
+    throw new Error(
+      "Authentication audit storage is unavailable. Please contact the administrator.",
+    );
   return body;
 }
 
 async function supabaseStorage(env, path, options = {}) {
   const url = env.SUPABASE_URL?.trim().replace(/\/$/, "");
   const key = env.SUPABASE_SECRET_KEY?.trim();
-  if (!url || !key) throw new Error("Profile storage is temporarily unavailable. Please contact the administrator.");
+  if (!url || !key)
+    throw new Error(
+      "Profile storage is temporarily unavailable. Please contact the administrator.",
+    );
   const response = await fetch(`${url}/storage/v1${path}`, {
     ...options,
-    headers: { apikey: key, Authorization: `Bearer ${key}`, ...(options.headers || {}) },
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      ...(options.headers || {}),
+    },
   });
   if (!response.ok) throw new Error("Could not save the profile image.");
   return response;
 }
 
 async function userExists(env, email) {
-  return Boolean(await supabaseDatabase(env, "/rpc/auth_user_exists", { method: "POST", body: JSON.stringify({ candidate_email: email }) }));
+  return Boolean(
+    await supabaseDatabase(env, "/rpc/auth_user_exists", {
+      method: "POST",
+      body: JSON.stringify({ candidate_email: email }),
+    }),
+  );
 }
 
 async function logAuthActivity(env, request, activity) {
@@ -130,27 +193,73 @@ function normalizeEmail(value) {
 }
 
 async function membershipsFor(env, profileId) {
-  return supabaseDatabase(env, `/team_members?select=team_id,role,teams(id,name)&profile_id=eq.${encodeURIComponent(profileId)}&order=joined_at.asc`);
+  return supabaseDatabase(
+    env,
+    `/team_members?select=team_id,role,teams(id,name)&profile_id=eq.${encodeURIComponent(profileId)}&order=joined_at.asc`,
+  );
 }
 
 async function profileFor(env, profileId) {
-  const rows = await supabaseDatabase(env, `/Profiles?select=id,active_team_id,avatar_url&id=eq.${encodeURIComponent(profileId)}&limit=1`);
+  const rows = await supabaseDatabase(
+    env,
+    `/Profiles?select=id,active_team_id,avatar_url&id=eq.${encodeURIComponent(profileId)}&limit=1`,
+  );
   return rows[0] || null;
 }
 
 async function acceptPendingInvitations(env, user) {
   const email = normalizeEmail(user?.email);
   if (!user?.id || !email) return [];
-  const invitations = await supabaseDatabase(env, `/team_invitations?select=id,team_id,role&email=eq.${encodeURIComponent(email)}&accepted_at=is.null&revoked_at=is.null`);
+  const invitations = await supabaseDatabase(
+    env,
+    `/team_invitations?select=id,team_id,role&email=eq.${encodeURIComponent(email)}&accepted_at=is.null&revoked_at=is.null`,
+  );
   if (!invitations.length) return [];
   const profile = await profileFor(env, user.id);
-  if (!profile) throw new Error("Your profile is not ready yet. Contact an administrator to finish the profile setup, then sign in again.");
+  if (!profile)
+    throw new Error(
+      "Your profile is not ready yet. Contact an administrator to finish the profile setup, then sign in again.",
+    );
   const now = new Date().toISOString();
   for (const invitation of invitations) {
-    await supabaseDatabase(env, "/team_members?on_conflict=team_id,profile_id", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ team_id: invitation.team_id, profile_id: user.id, role: invitation.role }) });
-    await supabaseDatabase(env, `/team_invitations?id=eq.${encodeURIComponent(invitation.id)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ accepted_at: now }) });
+    await supabaseDatabase(
+      env,
+      "/team_members?on_conflict=team_id,profile_id",
+      {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify({
+          team_id: invitation.team_id,
+          profile_id: user.id,
+          role: invitation.role,
+        }),
+      },
+    );
+    await supabaseDatabase(
+      env,
+      `/team_invitations?id=eq.${encodeURIComponent(invitation.id)}`,
+      {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ accepted_at: now }),
+      },
+    );
   }
-  await supabaseDatabase(env, `/Profiles?id=eq.${encodeURIComponent(user.id)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ ...(profile.active_team_id ? {} : { active_team_id: invitations[0].team_id }), team_status: "active", joined_at: now }) });
+  await supabaseDatabase(
+    env,
+    `/Profiles?id=eq.${encodeURIComponent(user.id)}`,
+    {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        ...(profile.active_team_id
+          ? {}
+          : { active_team_id: invitations[0].team_id }),
+        team_status: "active",
+        joined_at: now,
+      }),
+    },
+  );
   return invitations;
 }
 
@@ -158,34 +267,80 @@ async function ensureWorkspace(env, user) {
   const memberships = await membershipsFor(env, user.id);
   if (memberships.length) return memberships;
   const profile = await profileFor(env, user.id);
-  if (!profile) throw new Error("Your profile is not ready yet. Contact an administrator to finish the profile setup, then sign in again.");
+  if (!profile)
+    throw new Error(
+      "Your profile is not ready yet. Contact an administrator to finish the profile setup, then sign in again.",
+    );
   if (user.user_metadata?.workspace_onboarding !== "owner") {
-    throw new Error("This account is not connected to a workspace. Ask a workspace owner to invite this email address, then open the invitation link.");
+    throw new Error(
+      "This account is not connected to a workspace. Ask a workspace owner to invite this email address, then open the invitation link.",
+    );
   }
-  const prefix = (user.user_metadata?.name || user.email?.split("@")[0] || "My").trim().slice(0, 80);
-  const teams = await supabaseDatabase(env, "/teams", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ name: `${prefix} workspace`, created_by: user.id }) });
+  const prefix = (user.user_metadata?.name || user.email?.split("@")[0] || "My")
+    .trim()
+    .slice(0, 80);
+  const teams = await supabaseDatabase(env, "/teams", {
+    method: "POST",
+    headers: { Prefer: "return=representation" },
+    body: JSON.stringify({ name: `${prefix} workspace`, created_by: user.id }),
+  });
   const team = teams[0];
-  await supabaseDatabase(env, "/team_members", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ team_id: team.id, profile_id: user.id, role: "owner" }) });
-  await supabaseDatabase(env, `/Profiles?id=eq.${encodeURIComponent(user.id)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ active_team_id: team.id, team_role: "owner", team_status: "active", joined_at: new Date().toISOString() }) });
+  await supabaseDatabase(env, "/team_members", {
+    method: "POST",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({
+      team_id: team.id,
+      profile_id: user.id,
+      role: "owner",
+    }),
+  });
+  await supabaseDatabase(
+    env,
+    `/Profiles?id=eq.${encodeURIComponent(user.id)}`,
+    {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        active_team_id: team.id,
+        team_role: "owner",
+        team_status: "active",
+        joined_at: new Date().toISOString(),
+      }),
+    },
+  );
   // A fresh installation can have legacy prospects before its first user
   // creates a workspace. Adopt them only when this is the sole workspace;
   // once multiple teams exist, never guess which team owns unassigned data.
   const allTeams = await supabaseDatabase(env, "/teams?select=id&limit=2");
   if (allTeams.length === 1) {
-    await supabaseDatabase(env, "/prospects?team_id=is.null", { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ team_id: team.id, created_by: user.id, updated_by: user.id }) });
+    await supabaseDatabase(env, "/prospects?team_id=is.null", {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        team_id: team.id,
+        created_by: user.id,
+        updated_by: user.id,
+      }),
+    });
   }
   return membershipsFor(env, user.id);
 }
 
 async function sessionFromRequest(request, env) {
-  const { scrapingma_access: accessToken, scrapingma_refresh: refreshToken } = readCookies(request);
+  const { scrapingma_access: accessToken, scrapingma_refresh: refreshToken } =
+    readCookies(request);
   if (accessToken) {
-    const response = await supabase(env, "/user", { headers: { Authorization: `Bearer ${accessToken}` } });
+    const response = await supabase(env, "/user", {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
     if (response.ok) return { user: await response.json(), cookies: [] };
   }
   if (!refreshToken) return null;
   try {
-    const tokens = await supabaseJson(env, "/token?grant_type=refresh_token", { method: "POST", body: JSON.stringify({ refresh_token: refreshToken }) });
+    const tokens = await supabaseJson(env, "/token?grant_type=refresh_token", {
+      method: "POST",
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
     return { user: tokens.user, cookies: sessionCookies(tokens) };
   } catch {
     return null;
@@ -196,52 +351,321 @@ function publicUser(user) {
   return { id: user.id, email: user.email, metadata: user.user_metadata || {} };
 }
 
-function queryNumber(value, fallback, maximum) { const parsed = Number.parseInt(value || "", 10); return Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, maximum) : fallback; }
-function prospectTable(env) { const table = env.SUPABASE_PROSPECTS_TABLE || env.SUPABASE_PRACTICES_TABLE || "prospects"; if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) throw new Error("SUPABASE_PROSPECTS_TABLE is invalid."); return table; }
-function searchTerm(value) { return (value || "").trim().replace(/[^\p{L}\p{N}\s.'-]/gu, "").slice(0, 100); }
+function queryNumber(value, fallback, maximum) {
+  const parsed = Number.parseInt(value || "", 10);
+  return Number.isInteger(parsed) && parsed > 0
+    ? Math.min(parsed, maximum)
+    : fallback;
+}
+function prospectTable(env) {
+  const table =
+    env.SUPABASE_PROSPECTS_TABLE || env.SUPABASE_PRACTICES_TABLE || "prospects";
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table))
+    throw new Error("SUPABASE_PROSPECTS_TABLE is invalid.");
+  return table;
+}
+function searchTerm(value) {
+  return (value || "")
+    .trim()
+    .replace(/[^\p{L}\p{N}\s.'-]/gu, "")
+    .slice(0, 100);
+}
 const editableResources = {
-  prospects: { table: (env) => prospectTable(env), fields: new Set(["title", "city", "categoryName", "address", "phone", "email", "website", "description"]) },
-  clients: { table: () => "clients", fields: new Set(["name", "status", "contact_email", "contact_phone", "notes", "billing_notes"]) },
-  "client-payments": { table: () => "client_payments", fields: new Set(["amount", "currency", "status", "due_at", "paid_at", "payment_reference", "notes"]) },
-  "client-follow-ups": { table: () => "client_follow_ups", fields: new Set(["status", "channel", "scheduled_for", "completed_at", "assigned_to", "notes"]) },
-  "client-deliverables": { table: () => "client_deliverables", fields: new Set(["title", "description", "status", "due_at", "delivered_at", "assigned_to", "notes"]) },
+  prospects: {
+    table: (env) => prospectTable(env),
+    fields: new Set([
+      "title",
+      "city",
+      "categoryName",
+      "address",
+      "phone",
+      "email",
+      "website",
+      "description",
+    ]),
+  },
+  clients: {
+    table: () => "clients",
+    fields: new Set([
+      "name",
+      "status",
+      "contact_email",
+      "contact_phone",
+      "notes",
+      "billing_notes",
+    ]),
+  },
+  "client-payments": {
+    table: () => "client_payments",
+    fields: new Set([
+      "amount",
+      "currency",
+      "status",
+      "due_at",
+      "paid_at",
+      "payment_reference",
+      "notes",
+    ]),
+  },
+  "client-follow-ups": {
+    table: () => "client_follow_ups",
+    fields: new Set([
+      "status",
+      "channel",
+      "scheduled_for",
+      "completed_at",
+      "assigned_to",
+      "notes",
+    ]),
+  },
+  "client-deliverables": {
+    table: () => "client_deliverables",
+    fields: new Set([
+      "title",
+      "description",
+      "status",
+      "due_at",
+      "delivered_at",
+      "assigned_to",
+      "notes",
+    ]),
+  },
 };
 function editableChanges(resource, changes) {
-  if (!changes || typeof changes !== "object" || Array.isArray(changes)) return null;
-  const entries = Object.entries(changes); if (!entries.length || entries.some(([field, value]) => !editableResources[resource]?.fields.has(field) || (value !== null && typeof value !== "string" && typeof value !== "number"))) return null;
-  const normalized = Object.fromEntries(entries.map(([field, value]) => [field, typeof value === "string" ? value.trim().slice(0, 10000) : value]));
-  if (Object.hasOwn(normalized, "amount") && (!Number.isFinite(Number(normalized.amount)) || Number(normalized.amount) < 0)) return null;
+  if (!changes || typeof changes !== "object" || Array.isArray(changes))
+    return null;
+  const entries = Object.entries(changes);
+  if (
+    !entries.length ||
+    entries.some(
+      ([field, value]) =>
+        !editableResources[resource]?.fields.has(field) ||
+        (value !== null &&
+          typeof value !== "string" &&
+          typeof value !== "number"),
+    )
+  )
+    return null;
+  const normalized = Object.fromEntries(
+    entries.map(([field, value]) => [
+      field,
+      typeof value === "string" ? value.trim().slice(0, 10000) : value,
+    ]),
+  );
+  if (
+    Object.hasOwn(normalized, "amount") &&
+    (!Number.isFinite(Number(normalized.amount)) ||
+      Number(normalized.amount) < 0)
+  )
+    return null;
   return normalized;
 }
-function templatePayload(body, channel) {
-  if (typeof body?.content !== "string" || !body.content.trim() || body.content.length > 100000 || typeof body.isHtml !== "boolean" || typeof body.isArabic !== "boolean" || (channel !== "email" && body.isHtml)) return null;
-  return { content: body.content, is_html: body.isHtml, is_arabic: body.isArabic };
+function importRecords(body, allowedFields) {
+  const records = Array.isArray(body?.records) ? body.records : null;
+  if (!records?.length || records.length > 1000)
+    throw new Error("Import 1 to 1,000 records at a time.");
+  return records.map((record) => {
+    if (!record || typeof record !== "object" || Array.isArray(record))
+      throw new Error("Every imported row must be an object.");
+    const entries = Object.entries(record).filter(
+      ([key, value]) =>
+        allowedFields.has(key) &&
+        value !== null &&
+        value !== undefined &&
+        String(value).trim(),
+    );
+    if (!entries.length)
+      throw new Error("Every imported row needs at least one mapped value.");
+    if (Object.keys(record).some((key) => !allowedFields.has(key)))
+      throw new Error("An import contains an unsupported field.");
+    return Object.fromEntries(
+      entries.map(([key, value]) => [
+        key,
+        String(value).trim().slice(0, 10000),
+      ]),
+    );
+  });
 }
-const defaultClientSettings = { stages: ["Onboarding", "Active", "Paused", "Completed"], currency: "MAD", paymentTermsDays: 30, invoiceTemplate: { prefix: "INV", dueNote: "Payment is due within 30 days.", footer: "Thank you for your business." } };
+function importLeadRecords(body) {
+  const records = importRecords(
+    body,
+    new Set([
+      "name",
+      "email",
+      "phone",
+      "whatsapp",
+      "message",
+      "form_url",
+      "platform",
+      "received_at",
+    ]),
+  );
+  return records.map((record) => {
+    const {
+      form_url: formUrl,
+      platform,
+      received_at: receivedAt,
+      ...formPayload
+    } = record;
+    const date =
+      receivedAt && !Number.isNaN(Date.parse(receivedAt))
+        ? new Date(receivedAt).toISOString()
+        : new Date().toISOString();
+    return {
+      form_payload: formPayload,
+      form_url: /^https?:\/\//i.test(formUrl || "")
+        ? formUrl
+        : "https://manual-import.invalid/",
+      platform: (platform || "manual import").slice(0, 100),
+      received_at: date,
+    };
+  });
+}
+async function insertImportedRecords(env, table, records) {
+  const url = env.SUPABASE_URL?.trim().replace(/\/$/, "");
+  const key = env.SUPABASE_SECRET_KEY?.trim();
+  if (!url || !key)
+    throw new Error("Import storage is temporarily unavailable.");
+  const response = await fetch(`${url}/rest/v1/${table}`, {
+    method: "POST",
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+      Prefer: "return=minimal",
+    },
+    body: JSON.stringify(records),
+  });
+  if (!response.ok) throw new Error("Could not save the imported records.");
+}
+function templatePayload(body, channel) {
+  if (
+    typeof body?.content !== "string" ||
+    !body.content.trim() ||
+    body.content.length > 100000 ||
+    typeof body.isHtml !== "boolean" ||
+    typeof body.isArabic !== "boolean" ||
+    (channel !== "email" && body.isHtml)
+  )
+    return null;
+  return {
+    content: body.content,
+    is_html: body.isHtml,
+    is_arabic: body.isArabic,
+  };
+}
+const defaultClientSettings = {
+  stages: ["Onboarding", "Active", "Paused", "Completed"],
+  currency: "MAD",
+  paymentTermsDays: 30,
+  invoiceTemplate: {
+    prefix: "INV",
+    dueNote: "Payment is due within 30 days.",
+    footer: "Thank you for your business.",
+  },
+};
 function clientSettingsPayload(body) {
   const settings = body?.settings;
-  if (!settings || typeof settings !== "object" || Array.isArray(settings) || !Array.isArray(settings.stages) || settings.stages.length < 1 || settings.stages.length > 20 || typeof settings.currency !== "string" || !/^[A-Za-z]{3}$/.test(settings.currency) || !Number.isInteger(settings.paymentTermsDays) || settings.paymentTermsDays < 0 || settings.paymentTermsDays > 365 || !settings.invoiceTemplate || typeof settings.invoiceTemplate !== "object" || Array.isArray(settings.invoiceTemplate)) return null;
-  const stages = settings.stages.map((stage) => typeof stage === "string" ? stage.trim().slice(0, 80) : "").filter(Boolean);
-  if (stages.length !== settings.stages.length || new Set(stages.map((stage) => stage.toLowerCase())).size !== stages.length) return null;
-  const prefix = typeof settings.invoiceTemplate.prefix === "string" ? settings.invoiceTemplate.prefix.trim().slice(0, 20) : "";
-  const dueNote = typeof settings.invoiceTemplate.dueNote === "string" ? settings.invoiceTemplate.dueNote.trim().slice(0, 500) : "";
-  const footer = typeof settings.invoiceTemplate.footer === "string" ? settings.invoiceTemplate.footer.trim().slice(0, 1000) : "";
+  if (
+    !settings ||
+    typeof settings !== "object" ||
+    Array.isArray(settings) ||
+    !Array.isArray(settings.stages) ||
+    settings.stages.length < 1 ||
+    settings.stages.length > 20 ||
+    typeof settings.currency !== "string" ||
+    !/^[A-Za-z]{3}$/.test(settings.currency) ||
+    !Number.isInteger(settings.paymentTermsDays) ||
+    settings.paymentTermsDays < 0 ||
+    settings.paymentTermsDays > 365 ||
+    !settings.invoiceTemplate ||
+    typeof settings.invoiceTemplate !== "object" ||
+    Array.isArray(settings.invoiceTemplate)
+  )
+    return null;
+  const stages = settings.stages
+    .map((stage) =>
+      typeof stage === "string" ? stage.trim().slice(0, 80) : "",
+    )
+    .filter(Boolean);
+  if (
+    stages.length !== settings.stages.length ||
+    new Set(stages.map((stage) => stage.toLowerCase())).size !== stages.length
+  )
+    return null;
+  const prefix =
+    typeof settings.invoiceTemplate.prefix === "string"
+      ? settings.invoiceTemplate.prefix.trim().slice(0, 20)
+      : "";
+  const dueNote =
+    typeof settings.invoiceTemplate.dueNote === "string"
+      ? settings.invoiceTemplate.dueNote.trim().slice(0, 500)
+      : "";
+  const footer =
+    typeof settings.invoiceTemplate.footer === "string"
+      ? settings.invoiceTemplate.footer.trim().slice(0, 1000)
+      : "";
   if (!prefix) return null;
-  return { stages, currency: settings.currency.toUpperCase(), paymentTermsDays: settings.paymentTermsDays, invoiceTemplate: { prefix, dueNote, footer } };
+  return {
+    stages,
+    currency: settings.currency.toUpperCase(),
+    paymentTermsDays: settings.paymentTermsDays,
+    invoiceTemplate: { prefix, dueNote, footer },
+  };
 }
 function scrapeRequestPayload(body) {
-  const country = typeof body?.country === "string" ? body.country.trim().slice(0, 80) : "";
-  const city = typeof body?.city === "string" ? body.city.trim().slice(0, 120) : "";
+  const country =
+    typeof body?.country === "string" ? body.country.trim().slice(0, 80) : "";
+  const city =
+    typeof body?.city === "string" ? body.city.trim().slice(0, 120) : "";
   const rawKeywords = Array.isArray(body?.keywords) ? body.keywords : [];
-  const keywords = [...new Set(rawKeywords.map((keyword) => typeof keyword === "string" ? keyword.trim().slice(0, 100) : "").filter(Boolean))];
+  const keywords = [
+    ...new Set(
+      rawKeywords
+        .map((keyword) =>
+          typeof keyword === "string" ? keyword.trim().slice(0, 100) : "",
+        )
+        .filter(Boolean),
+    ),
+  ];
   const maxPlaces = Number(body?.max_places);
-  if (!country || !city || !keywords.length || keywords.length > 20 || !Number.isInteger(maxPlaces) || maxPlaces < 1 || maxPlaces > 1000) return null;
+  if (
+    !country ||
+    !city ||
+    !keywords.length ||
+    keywords.length > 20 ||
+    !Number.isInteger(maxPlaces) ||
+    maxPlaces < 1 ||
+    maxPlaces > 1000
+  )
+    return null;
   return { country, city, keywords, max_places: maxPlaces };
 }
 function scrapeKeywordsPayload(body) {
   if (!Array.isArray(body?.keywords) || body.keywords.length > 100) return null;
-  const keywords = body.keywords.map((item) => ({ keyword: typeof item === "string" ? item.trim().slice(0, 100) : typeof item?.keyword === "string" ? item.keyword.trim().slice(0, 100) : typeof item?.specialty === "string" ? item.specialty.trim().slice(0, 100) : "", description: typeof item?.description === "string" ? item.description.trim().slice(0, 1000) : typeof item?.definition === "string" ? item.definition.trim().slice(0, 1000) : "" })).filter((item) => item.keyword);
-  return keywords.length === body.keywords.length && new Set(keywords.map((item) => item.keyword.toLocaleLowerCase())).size === keywords.length ? keywords : null;
+  const keywords = body.keywords
+    .map((item) => ({
+      keyword:
+        typeof item === "string"
+          ? item.trim().slice(0, 100)
+          : typeof item?.keyword === "string"
+            ? item.keyword.trim().slice(0, 100)
+            : typeof item?.specialty === "string"
+              ? item.specialty.trim().slice(0, 100)
+              : "",
+      description:
+        typeof item?.description === "string"
+          ? item.description.trim().slice(0, 1000)
+          : typeof item?.definition === "string"
+            ? item.definition.trim().slice(0, 1000)
+            : "",
+    }))
+    .filter((item) => item.keyword);
+  return keywords.length === body.keywords.length &&
+    new Set(keywords.map((item) => item.keyword.toLocaleLowerCase())).size ===
+      keywords.length
+    ? keywords
+    : null;
 }
 function scrapeWebhookHeaders(env) {
   const secret = env.N8N_WEBHOOK_SECRET?.trim();
@@ -256,10 +680,13 @@ function scrapeWebhookHeaders(env) {
 }
 function claimScrapeRequestCooldown(teamId, profileId) {
   const cooldownKey = `${teamId}:${profileId}`;
-  const now = Date.now(); const lastRequestAt = scrapeRequestCooldowns.get(cooldownKey) || 0;
+  const now = Date.now();
+  const lastRequestAt = scrapeRequestCooldowns.get(cooldownKey) || 0;
   const retryAfter = 60_000 - (now - lastRequestAt);
   if (retryAfter > 0) {
-    const error = new Error(`Please wait ${Math.ceil(retryAfter / 1000)} seconds before starting another scrape.`);
+    const error = new Error(
+      `Please wait ${Math.ceil(retryAfter / 1000)} seconds before starting another scrape.`,
+    );
     error.status = 429;
     throw error;
   }
@@ -270,66 +697,223 @@ async function createScrapeRequest(env, input, teamId, profileId) {
   const rows = await supabaseDatabase(env, "/scrape_requests", {
     method: "POST",
     headers: { Prefer: "return=representation" },
-    body: JSON.stringify({ team_id: teamId, requested_by: profileId, country: input.country, city: input.city, keywords: input.keywords, max_places: input.max_places, status: "launched" }),
+    body: JSON.stringify({
+      team_id: teamId,
+      requested_by: profileId,
+      country: input.country,
+      city: input.city,
+      keywords: input.keywords,
+      max_places: input.max_places,
+      status: "launched",
+    }),
   });
   if (!rows?.[0]?.id) throw new Error("Could not create the scrape activity.");
   return rows[0];
 }
 async function setScrapeRequestStatus(env, scrapeRequestId, status) {
-  await supabaseDatabase(env, `/scrape_requests?id=eq.${encodeURIComponent(scrapeRequestId)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status }) });
+  await supabaseDatabase(
+    env,
+    `/scrape_requests?id=eq.${encodeURIComponent(scrapeRequestId)}`,
+    {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ status }),
+    },
+  );
 }
 async function requestScrape(env, input, teamId, profileId, scrapeRequestId) {
   // N8N_SCRAPED_PLACES_WEBHOOK_URL is the established deployment name.
   // Keep N8N_CREATE_SCRAPE_WEBHOOK_URL as the clearer alias for new installs.
-  const webhookUrl = (env.N8N_CREATE_SCRAPE_WEBHOOK_URL || env.N8N_SCRAPED_PLACES_WEBHOOK_URL)?.trim();
+  const webhookUrl = (
+    env.N8N_CREATE_SCRAPE_WEBHOOK_URL || env.N8N_SCRAPED_PLACES_WEBHOOK_URL
+  )?.trim();
   if (!webhookUrl) throw new Error("The scrape webhook URL is not configured.");
-  const response = await fetch(webhookUrl, { method: "POST", headers: scrapeWebhookHeaders(env), body: JSON.stringify({ ...input, team_id: teamId, profile_id: profileId, scrape_request_id: scrapeRequestId }) });
+  const response = await fetch(webhookUrl, {
+    method: "POST",
+    headers: scrapeWebhookHeaders(env),
+    body: JSON.stringify({
+      ...input,
+      team_id: teamId,
+      profile_id: profileId,
+      scrape_request_id: scrapeRequestId,
+    }),
+  });
   const raw = await response.text();
   if (!response.ok) {
     throw new Error(`The scrape webhook returned ${response.status}.`);
   }
-  try { return JSON.parse(raw); } catch { return { message: raw || "Scrape requested." }; }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return { message: raw || "Scrape requested." };
+  }
 }
 async function supabasePractices(env, requestUrl, teamId) {
-  const page = queryNumber(requestUrl.searchParams.get("page"), 1, 100000); const pageSize = queryNumber(requestUrl.searchParams.get("pageSize"), 25, 100);
-  const params = new URLSearchParams({ select: "*,prospect_workflows(stage_states,notes)", order: "title.asc", limit: String(pageSize), offset: String((page - 1) * pageSize), team_id: `eq.${teamId}` });
-  const query = searchTerm(requestUrl.searchParams.get("q")); const stageId = requestUrl.searchParams.get("stageId") || "";
-  if (query) params.set("or", `(title.ilike.*${query}*,city.ilike.*${query}*,categoryName.ilike.*${query}*)`);
-  if (stageId) { if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(stageId)) throw new Error("The stage filter is invalid."); params.set("select", "*,prospect_workflows!inner(stage_states,notes)"); params.set("prospect_workflows.stage_states", `cs.{\"${stageId}\":true}`); }
-  const url = env.SUPABASE_URL?.trim().replace(/\/$/, ""); const key = env.SUPABASE_SECRET_KEY?.trim(); if (!url || !key) throw new Error("Prospect data is temporarily unavailable.");
-  const response = await fetch(`${url}/rest/v1/${prospectTable(env)}?${params}`, { headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: "application/json", Prefer: "count=exact" } });
-  const places = await response.json().catch(() => []); if (!response.ok) throw new Error("Could not load prospects from Supabase.");
-  const total = Number.parseInt((response.headers.get("Content-Range") || "").split("/")[1], 10);
-  return { places: Array.isArray(places) ? places : [], total: Number.isFinite(total) ? total : 0, page, pageSize };
+  const page = queryNumber(requestUrl.searchParams.get("page"), 1, 100000);
+  const pageSize = queryNumber(
+    requestUrl.searchParams.get("pageSize"),
+    25,
+    100,
+  );
+  const params = new URLSearchParams({
+    select: "*,prospect_workflows(stage_states,notes)",
+    order: "title.asc",
+    limit: String(pageSize),
+    offset: String((page - 1) * pageSize),
+    team_id: `eq.${teamId}`,
+  });
+  const query = searchTerm(requestUrl.searchParams.get("q"));
+  const stageId = requestUrl.searchParams.get("stageId") || "";
+  if (query)
+    params.set(
+      "or",
+      `(title.ilike.*${query}*,city.ilike.*${query}*,categoryName.ilike.*${query}*)`,
+    );
+  if (stageId) {
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        stageId,
+      )
+    )
+      throw new Error("The stage filter is invalid.");
+    params.set("select", "*,prospect_workflows!inner(stage_states,notes)");
+    params.set("prospect_workflows.stage_states", `cs.{\"${stageId}\":true}`);
+  }
+  const url = env.SUPABASE_URL?.trim().replace(/\/$/, "");
+  const key = env.SUPABASE_SECRET_KEY?.trim();
+  if (!url || !key)
+    throw new Error("Prospect data is temporarily unavailable.");
+  const response = await fetch(
+    `${url}/rest/v1/${prospectTable(env)}?${params}`,
+    {
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+        Accept: "application/json",
+        Prefer: "count=exact",
+      },
+    },
+  );
+  const places = await response.json().catch(() => []);
+  if (!response.ok) throw new Error("Could not load prospects from Supabase.");
+  const total = Number.parseInt(
+    (response.headers.get("Content-Range") || "").split("/")[1],
+    10,
+  );
+  return {
+    places: Array.isArray(places) ? places : [],
+    total: Number.isFinite(total) ? total : 0,
+    page,
+    pageSize,
+  };
 }
 async function supabaseIntakeLeads(env, requestUrl, teamId) {
-  const page = queryNumber(requestUrl.searchParams.get("page"), 1, 100000); const pageSize = queryNumber(requestUrl.searchParams.get("pageSize"), 25, 100);
-  const params = new URLSearchParams({ select: "id,form_payload,form_url,platform,received_at,created_at", order: "received_at.desc", limit: String(pageSize), offset: String((page - 1) * pageSize), team_id: `eq.${teamId}` });
+  const page = queryNumber(requestUrl.searchParams.get("page"), 1, 100000);
+  const pageSize = queryNumber(
+    requestUrl.searchParams.get("pageSize"),
+    25,
+    100,
+  );
+  const params = new URLSearchParams({
+    select: "id,form_payload,form_url,platform,received_at,created_at",
+    order: "received_at.desc",
+    limit: String(pageSize),
+    offset: String((page - 1) * pageSize),
+    team_id: `eq.${teamId}`,
+  });
   const query = searchTerm(requestUrl.searchParams.get("q"));
-  if (query) params.set("or", `(form_url.ilike.*${query}*,platform.ilike.*${query}*)`);
-  const url = env.SUPABASE_URL?.trim().replace(/\/$/, ""); const key = env.SUPABASE_SECRET_KEY?.trim(); if (!url || !key) throw new Error("Intake lead data is temporarily unavailable.");
-  const response = await fetch(`${url}/rest/v1/intake_leads?${params}`, { headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: "application/json", Prefer: "count=exact" } });
-  const leads = await response.json().catch(() => []); if (!response.ok) throw new Error("Could not load intake leads from Supabase.");
-  const total = Number.parseInt((response.headers.get("Content-Range") || "").split("/")[1], 10);
-  return { leads: Array.isArray(leads) ? leads : [], total: Number.isFinite(total) ? total : 0, page, pageSize };
+  if (query)
+    params.set("or", `(form_url.ilike.*${query}*,platform.ilike.*${query}*)`);
+  const url = env.SUPABASE_URL?.trim().replace(/\/$/, "");
+  const key = env.SUPABASE_SECRET_KEY?.trim();
+  if (!url || !key)
+    throw new Error("Intake lead data is temporarily unavailable.");
+  const response = await fetch(`${url}/rest/v1/intake_leads?${params}`, {
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      Accept: "application/json",
+      Prefer: "count=exact",
+    },
+  });
+  const leads = await response.json().catch(() => []);
+  if (!response.ok)
+    throw new Error("Could not load intake leads from Supabase.");
+  const total = Number.parseInt(
+    (response.headers.get("Content-Range") || "").split("/")[1],
+    10,
+  );
+  return {
+    leads: Array.isArray(leads) ? leads : [],
+    total: Number.isFinite(total) ? total : 0,
+    page,
+    pageSize,
+  };
 }
 function requiredUuid(value, message) {
-  if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) throw new Error(message);
+  if (
+    typeof value !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      value,
+    )
+  )
+    throw new Error(message);
   return value;
 }
 async function recentScrapeProspects(env, teamId, profileId, scrapeRequestId) {
-  const requestId = requiredUuid(scrapeRequestId, "The scrape request ID is invalid.");
-  const params = new URLSearchParams({ select: "id,title,city,categoryName", team_id: `eq.${teamId}`, created_by: `eq.${profileId}`, scrape_request_id: `eq.${requestId}`, order: "id.desc", limit: "25" });
-  const url = env.SUPABASE_URL?.trim().replace(/\/$/, ""); const key = env.SUPABASE_SECRET_KEY?.trim(); if (!url || !key) throw new Error("Prospect data is temporarily unavailable.");
-  const response = await fetch(`${url}/rest/v1/${prospectTable(env)}?${params}`, { headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: "application/json" } });
-  const prospects = await response.json().catch(() => []); if (!response.ok) throw new Error("Could not check scrape results from Supabase.");
+  const requestId = requiredUuid(
+    scrapeRequestId,
+    "The scrape request ID is invalid.",
+  );
+  const params = new URLSearchParams({
+    select: "id,title,city,categoryName",
+    team_id: `eq.${teamId}`,
+    created_by: `eq.${profileId}`,
+    scrape_request_id: `eq.${requestId}`,
+    order: "id.desc",
+    limit: "25",
+  });
+  const url = env.SUPABASE_URL?.trim().replace(/\/$/, "");
+  const key = env.SUPABASE_SECRET_KEY?.trim();
+  if (!url || !key)
+    throw new Error("Prospect data is temporarily unavailable.");
+  const response = await fetch(
+    `${url}/rest/v1/${prospectTable(env)}?${params}`,
+    {
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+        Accept: "application/json",
+      },
+    },
+  );
+  const prospects = await response.json().catch(() => []);
+  if (!response.ok)
+    throw new Error("Could not check scrape results from Supabase.");
   return { prospects: Array.isArray(prospects) ? prospects : [] };
 }
 async function scrapeHistory(env, teamId, profileId) {
-  const params = new URLSearchParams({ select: "id,country,city,keywords,max_places,status,created_at", team_id: `eq.${teamId}`, requested_by: `eq.${profileId}`, order: "created_at.desc", limit: "25" });
-  const url = env.SUPABASE_URL?.trim().replace(/\/$/, ""); const key = env.SUPABASE_SECRET_KEY?.trim(); if (!url || !key) throw new Error("Scrape history is temporarily unavailable.");
-  const response = await fetch(`${url}/rest/v1/scrape_requests?${params}`, { headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: "application/json" } });
-  const requests = await response.json().catch(() => []); if (!response.ok) throw new Error("Could not load scrape history from Supabase.");
+  const params = new URLSearchParams({
+    select: "id,country,city,keywords,max_places,status,created_at",
+    team_id: `eq.${teamId}`,
+    requested_by: `eq.${profileId}`,
+    order: "created_at.desc",
+    limit: "25",
+  });
+  const url = env.SUPABASE_URL?.trim().replace(/\/$/, "");
+  const key = env.SUPABASE_SECRET_KEY?.trim();
+  if (!url || !key)
+    throw new Error("Scrape history is temporarily unavailable.");
+  const response = await fetch(`${url}/rest/v1/scrape_requests?${params}`, {
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      Accept: "application/json",
+    },
+  });
+  const requests = await response.json().catch(() => []);
+  if (!response.ok)
+    throw new Error("Could not load scrape history from Supabase.");
   return { requests: Array.isArray(requests) ? requests : [] };
 }
 
@@ -344,246 +928,882 @@ export default {
         if (path === "/login" && request.method === "GET") {
           const session = await sessionFromRequest(request, env);
           if (session) {
-            return noCache(withCookies(Response.redirect(new URL("/", url).toString(), 302), session.cookies));
+            return noCache(
+              withCookies(
+                Response.redirect(new URL("/", url).toString(), 302),
+                session.cookies,
+              ),
+            );
           }
         }
         const response = await env.ASSETS.fetch(request);
-        return ["/", "/login", "/index.html"].includes(path) ? noCache(response) : response;
+        return ["/", "/login", "/index.html"].includes(path)
+          ? noCache(response)
+          : response;
       }
 
-      if (path === "/__directory-admin/auth/session" && request.method === "GET") {
+      if (
+        path === "/__directory-admin/auth/session" &&
+        request.method === "GET"
+      ) {
         const session = await sessionFromRequest(request, env);
-        return withCookies(json({ user: session ? publicUser(session.user) : null }), session?.cookies || (readCookies(request).scrapingma_access ? clearSessionCookies() : []));
+        return withCookies(
+          json({ user: session ? publicUser(session.user) : null }),
+          session?.cookies ||
+            (readCookies(request).scrapingma_access
+              ? clearSessionCookies()
+              : []),
+        );
       }
 
-      if (path === "/__directory-admin/auth/exchange" && request.method === "POST") {
-        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
-        const { access_token: accessToken, refresh_token: refreshToken } = await payload(request);
+      if (
+        path === "/__directory-admin/auth/exchange" &&
+        request.method === "POST"
+      ) {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
+        const { access_token: accessToken, refresh_token: refreshToken } =
+          await payload(request);
         if (!clientIp(request)) {
-          await logAuthActivity(env, request, { event: "callback", outcome: "blocked", reason: "missing_ip" });
-          return json({ error: "We could not verify your network address. Disable privacy relays or use another connection, then try again." }, 403);
+          await logAuthActivity(env, request, {
+            event: "callback",
+            outcome: "blocked",
+            reason: "missing_ip",
+          });
+          return json(
+            {
+              error:
+                "We could not verify your network address. Disable privacy relays or use another connection, then try again.",
+            },
+            403,
+          );
         }
-        if (typeof accessToken !== "string" || typeof refreshToken !== "string" || !accessToken || !refreshToken) return json({ error: "The sign-in link is incomplete or expired. Please request a new link." }, 400);
-        const response = await supabase(env, "/user", { headers: { Authorization: `Bearer ${accessToken}` } });
+        if (
+          typeof accessToken !== "string" ||
+          typeof refreshToken !== "string" ||
+          !accessToken ||
+          !refreshToken
+        )
+          return json(
+            {
+              error:
+                "The sign-in link is incomplete or expired. Please request a new link.",
+            },
+            400,
+          );
+        const response = await supabase(env, "/user", {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
         if (!response.ok) {
-          await logAuthActivity(env, request, { event: "callback", outcome: "failed", reason: "invalid_session" });
-          return json({ error: "The sign-in link is invalid or expired. Please request a new link." }, 401);
+          await logAuthActivity(env, request, {
+            event: "callback",
+            outcome: "failed",
+            reason: "invalid_session",
+          });
+          return json(
+            {
+              error:
+                "The sign-in link is invalid or expired. Please request a new link.",
+            },
+            401,
+          );
         }
         const user = await response.json();
         await acceptPendingInvitations(env, user);
-        await logAuthActivity(env, request, { email: user.email, userId: user.id, event: "callback", outcome: "success" });
-        return withCookies(json({ user: publicUser(user) }), sessionCookies({ access_token: accessToken, refresh_token: refreshToken }));
+        await logAuthActivity(env, request, {
+          email: user.email,
+          userId: user.id,
+          event: "callback",
+          outcome: "success",
+        });
+        return withCookies(
+          json({ user: publicUser(user) }),
+          sessionCookies({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          }),
+        );
       }
 
-      if (path === "/__directory-admin/auth/magic-link" && request.method === "POST") {
-        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+      if (
+        path === "/__directory-admin/auth/magic-link" &&
+        request.method === "POST"
+      ) {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
         const { email, intent } = await payload(request);
-        const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+        const normalizedEmail =
+          typeof email === "string" ? email.trim().toLowerCase() : "";
         const activity = intent === "sign_up" ? "sign_up" : "sign_in";
         if (!clientIp(request)) {
-          await logAuthActivity(env, request, { email: normalizedEmail, event: activity, outcome: "blocked", reason: "missing_ip" });
-          return json({ error: "We could not verify your network address. Disable privacy relays or use another connection, then try again." }, 403);
+          await logAuthActivity(env, request, {
+            email: normalizedEmail,
+            event: activity,
+            outcome: "blocked",
+            reason: "missing_ip",
+          });
+          return json(
+            {
+              error:
+                "We could not verify your network address. Disable privacy relays or use another connection, then try again.",
+            },
+            403,
+          );
         }
         if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
-          await logAuthActivity(env, request, { email: normalizedEmail, event: activity, outcome: "blocked", reason: "invalid_email" });
+          await logAuthActivity(env, request, {
+            email: normalizedEmail,
+            event: activity,
+            outcome: "blocked",
+            reason: "invalid_email",
+          });
           return json({ error: "Enter a valid email address." }, 400);
         }
         const exists = await userExists(env, normalizedEmail);
         if (activity === "sign_in" && !exists) {
-          await logAuthActivity(env, request, { email: normalizedEmail, event: activity, outcome: "blocked", reason: "account_not_found" });
-          return json({ error: "No account exists for this email address. Create an account first." }, 404);
+          await logAuthActivity(env, request, {
+            email: normalizedEmail,
+            event: activity,
+            outcome: "blocked",
+            reason: "account_not_found",
+          });
+          return json(
+            {
+              error:
+                "No account exists for this email address. Create an account first.",
+            },
+            404,
+          );
         }
         if (activity === "sign_up" && exists) {
-          await logAuthActivity(env, request, { email: normalizedEmail, event: activity, outcome: "blocked", reason: "account_exists" });
-          return json({ error: "An account already exists for this email address. Sign in instead." }, 409);
+          await logAuthActivity(env, request, {
+            email: normalizedEmail,
+            event: activity,
+            outcome: "blocked",
+            reason: "account_exists",
+          });
+          return json(
+            {
+              error:
+                "An account already exists for this email address. Sign in instead.",
+            },
+            409,
+          );
         }
         try {
-          await supabaseJson(env, "/otp", { method: "POST", body: JSON.stringify({ email: normalizedEmail, create_user: activity === "sign_up", email_redirect_to: `${appUrl(env, request)}/__directory-admin/auth/confirm`, ...(activity === "sign_up" ? { data: { workspace_onboarding: "owner" } } : {}) }) });
-          await logAuthActivity(env, request, { email: normalizedEmail, event: activity, outcome: "sent" });
+          await supabaseJson(env, "/otp", {
+            method: "POST",
+            body: JSON.stringify({
+              email: normalizedEmail,
+              create_user: activity === "sign_up",
+              email_redirect_to: `${appUrl(env, request)}/__directory-admin/auth/confirm`,
+              ...(activity === "sign_up"
+                ? { data: { workspace_onboarding: "owner" } }
+                : {}),
+            }),
+          });
+          await logAuthActivity(env, request, {
+            email: normalizedEmail,
+            event: activity,
+            outcome: "sent",
+          });
         } catch (error) {
-          await logAuthActivity(env, request, { email: normalizedEmail, event: activity, outcome: "failed", reason: "delivery_failed" }).catch(() => {});
+          await logAuthActivity(env, request, {
+            email: normalizedEmail,
+            event: activity,
+            outcome: "failed",
+            reason: "delivery_failed",
+          }).catch(() => {});
           throw error;
         }
         return json({ ok: true, retryAfter: 20 });
       }
 
-      if (path === "/__directory-admin/auth/confirm" && request.method === "GET") {
+      if (
+        path === "/__directory-admin/auth/confirm" &&
+        request.method === "GET"
+      ) {
         const tokenHash = url.searchParams.get("token_hash");
         const type = url.searchParams.get("type") || "email";
         if (!clientIp(request)) {
-          await logAuthActivity(env, request, { event: "callback", outcome: "blocked", reason: "missing_ip" });
-          return json({ error: "We could not verify your network address. Disable privacy relays or use another connection, then try again." }, 403);
+          await logAuthActivity(env, request, {
+            event: "callback",
+            outcome: "blocked",
+            reason: "missing_ip",
+          });
+          return json(
+            {
+              error:
+                "We could not verify your network address. Disable privacy relays or use another connection, then try again.",
+            },
+            403,
+          );
         }
-        if (!tokenHash) return new Response("Invalid or expired sign-in link.", { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+        if (!tokenHash)
+          return new Response("Invalid or expired sign-in link.", {
+            status: 400,
+            headers: { "Content-Type": "text/plain; charset=utf-8" },
+          });
         try {
-          const tokens = await supabaseJson(env, "/verify", { method: "POST", body: JSON.stringify({ token_hash: tokenHash, type }) });
+          const tokens = await supabaseJson(env, "/verify", {
+            method: "POST",
+            body: JSON.stringify({ token_hash: tokenHash, type }),
+          });
           await acceptPendingInvitations(env, tokens.user);
-          await logAuthActivity(env, request, { email: tokens.user?.email, userId: tokens.user?.id, event: "callback", outcome: "success" });
-          return noCache(withCookies(Response.redirect(`${appUrl(env, request)}/?signed_in=1`, 302), sessionCookies(tokens)));
+          await logAuthActivity(env, request, {
+            email: tokens.user?.email,
+            userId: tokens.user?.id,
+            event: "callback",
+            outcome: "success",
+          });
+          return noCache(
+            withCookies(
+              Response.redirect(`${appUrl(env, request)}/?signed_in=1`, 302),
+              sessionCookies(tokens),
+            ),
+          );
         } catch (error) {
-          await logAuthActivity(env, request, { event: "callback", outcome: "failed", reason: "invalid_or_expired_token" }).catch(() => {});
+          await logAuthActivity(env, request, {
+            event: "callback",
+            outcome: "failed",
+            reason: "invalid_or_expired_token",
+          }).catch(() => {});
           throw error;
         }
       }
 
-      if (path === "/__directory-admin/auth/sign-out" && request.method === "POST") {
-        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+      if (
+        path === "/__directory-admin/auth/sign-out" &&
+        request.method === "POST"
+      ) {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
         return withCookies(json({ ok: true }), clearSessionCookies());
       }
 
       const session = await sessionFromRequest(request, env);
-      if (!session) return withCookies(json({ error: "Authentication required." }, 401), clearSessionCookies());
+      if (!session)
+        return withCookies(
+          json({ error: "Authentication required." }, 401),
+          clearSessionCookies(),
+        );
 
       if (path === "/__directory-admin/profile" && request.method === "GET") {
         const profile = await profileFor(env, session.user.id);
-        if (!profile) return json({ error: "Your profile is not ready yet. Contact an administrator to finish the profile setup." }, 404);
-        return withCookies(json({ avatarUrl: profile.avatar_url || null }), session.cookies);
+        if (!profile)
+          return json(
+            {
+              error:
+                "Your profile is not ready yet. Contact an administrator to finish the profile setup.",
+            },
+            404,
+          );
+        return withCookies(
+          json({ avatarUrl: profile.avatar_url || null }),
+          session.cookies,
+        );
       }
 
-      if (path === "/__directory-admin/profile/avatar" && request.method === "POST") {
-        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+      if (
+        path === "/__directory-admin/profile/avatar" &&
+        request.method === "POST"
+      ) {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
         const profile = await profileFor(env, session.user.id);
-        if (!profile) return json({ error: "Your profile is not ready yet. Contact an administrator to finish the profile setup." }, 404);
-        const form = await request.formData(); const avatar = form.get("avatar"); const allowedTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
-        if (!avatar || typeof avatar.arrayBuffer !== "function" || !allowedTypes.has(avatar.type) || avatar.size > 2 * 1024 * 1024) return json({ error: "Upload a PNG, JPEG, or WebP image up to 2 MB." }, 400);
-        await supabaseStorage(env, `/object/profile-avatars/${encodeURIComponent(session.user.id)}/avatar`, { method: "POST", headers: { "Content-Type": avatar.type, "x-upsert": "true" }, body: await avatar.arrayBuffer() });
+        if (!profile)
+          return json(
+            {
+              error:
+                "Your profile is not ready yet. Contact an administrator to finish the profile setup.",
+            },
+            404,
+          );
+        const form = await request.formData();
+        const avatar = form.get("avatar");
+        const allowedTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
+        if (
+          !avatar ||
+          typeof avatar.arrayBuffer !== "function" ||
+          !allowedTypes.has(avatar.type) ||
+          avatar.size > 2 * 1024 * 1024
+        )
+          return json(
+            { error: "Upload a PNG, JPEG, or WebP image up to 2 MB." },
+            400,
+          );
+        await supabaseStorage(
+          env,
+          `/object/profile-avatars/${encodeURIComponent(session.user.id)}/avatar`,
+          {
+            method: "POST",
+            headers: { "Content-Type": avatar.type, "x-upsert": "true" },
+            body: await avatar.arrayBuffer(),
+          },
+        );
         const avatarUrl = `${env.SUPABASE_URL.trim().replace(/\/$/, "")}/storage/v1/object/public/profile-avatars/${encodeURIComponent(session.user.id)}/avatar?v=${Date.now()}`;
-        await supabaseDatabase(env, `/Profiles?id=eq.${encodeURIComponent(session.user.id)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ avatar_url: avatarUrl }) });
+        await supabaseDatabase(
+          env,
+          `/Profiles?id=eq.${encodeURIComponent(session.user.id)}`,
+          {
+            method: "PATCH",
+            headers: { Prefer: "return=minimal" },
+            body: JSON.stringify({ avatar_url: avatarUrl }),
+          },
+        );
         return withCookies(json({ avatarUrl }), session.cookies);
       }
 
-      const templateMatch = path.match(/^\/__directory-admin\/templates\/(email|whatsapp)$/);
+      const templateMatch = path.match(
+        /^\/__directory-admin\/templates\/(email|whatsapp)$/,
+      );
       if (templateMatch && ["GET", "PUT"].includes(request.method)) {
-        if (request.method === "PUT" && !requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
-        const channel = templateMatch[1]; const memberships = await ensureWorkspace(env, session.user); const profile = await profileFor(env, session.user.id); const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
+        if (request.method === "PUT" && !requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
+        const channel = templateMatch[1];
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        )
+          ? profile.active_team_id
+          : memberships[0]?.team_id;
         if (request.method === "GET") {
-          const templates = await supabaseDatabase(env, `/message_templates?select=id,content,is_html,is_arabic,updated_at&team_id=eq.${encodeURIComponent(activeTeamId)}&channel=eq.${channel}&limit=1`);
-          return withCookies(json({ template: templates[0] || null }), session.cookies);
+          const templates = await supabaseDatabase(
+            env,
+            `/message_templates?select=id,content,is_html,is_arabic,updated_at&team_id=eq.${encodeURIComponent(activeTeamId)}&channel=eq.${channel}&limit=1`,
+          );
+          return withCookies(
+            json({ template: templates[0] || null }),
+            session.cookies,
+          );
         }
         const nextTemplate = templatePayload(await payload(request), channel);
-        if (!nextTemplate) return json({ error: "Provide valid template content and settings." }, 400);
-        const existing = await supabaseDatabase(env, `/message_templates?select=id&team_id=eq.${encodeURIComponent(activeTeamId)}&channel=eq.${channel}&limit=1`);
-        if (existing.length) await supabaseDatabase(env, `/message_templates?id=eq.${encodeURIComponent(existing[0].id)}&team_id=eq.${encodeURIComponent(activeTeamId)}`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ ...nextTemplate, updated_by: session.user.id }) });
-        else await supabaseDatabase(env, "/message_templates", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ ...nextTemplate, team_id: activeTeamId, channel, created_by: session.user.id, updated_by: session.user.id }) });
+        if (!nextTemplate)
+          return json(
+            { error: "Provide valid template content and settings." },
+            400,
+          );
+        const existing = await supabaseDatabase(
+          env,
+          `/message_templates?select=id&team_id=eq.${encodeURIComponent(activeTeamId)}&channel=eq.${channel}&limit=1`,
+        );
+        if (existing.length)
+          await supabaseDatabase(
+            env,
+            `/message_templates?id=eq.${encodeURIComponent(existing[0].id)}&team_id=eq.${encodeURIComponent(activeTeamId)}`,
+            {
+              method: "PATCH",
+              headers: { Prefer: "return=representation" },
+              body: JSON.stringify({
+                ...nextTemplate,
+                updated_by: session.user.id,
+              }),
+            },
+          );
+        else
+          await supabaseDatabase(env, "/message_templates", {
+            method: "POST",
+            headers: { Prefer: "return=representation" },
+            body: JSON.stringify({
+              ...nextTemplate,
+              team_id: activeTeamId,
+              channel,
+              created_by: session.user.id,
+              updated_by: session.user.id,
+            }),
+          });
         return withCookies(json({ ok: true }), session.cookies);
       }
 
-      const recordMatch = path.match(/^\/__directory-admin\/(prospects|clients|client-payments|client-follow-ups|client-deliverables)\/([0-9a-f-]{36})$/i);
+      const recordMatch = path.match(
+        /^\/__directory-admin\/(prospects|clients|client-payments|client-follow-ups|client-deliverables)\/([0-9a-f-]{36})$/i,
+      );
       if (recordMatch && ["PATCH", "DELETE"].includes(request.method)) {
-        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
-        const resource = recordMatch[1].toLowerCase(); const recordId = recordMatch[2]; const config = editableResources[resource];
-        const memberships = await ensureWorkspace(env, session.user); const profile = await profileFor(env, session.user.id); const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
+        const resource = recordMatch[1].toLowerCase();
+        const recordId = recordMatch[2];
+        const config = editableResources[resource];
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        )
+          ? profile.active_team_id
+          : memberships[0]?.team_id;
         const table = config.table(env);
-        const records = await supabaseDatabase(env, `/${table}?select=id&id=eq.${encodeURIComponent(recordId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`);
-        if (!records.length) return json({ error: "Record not found in the active workspace." }, 404);
+        const records = await supabaseDatabase(
+          env,
+          `/${table}?select=id&id=eq.${encodeURIComponent(recordId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`,
+        );
+        if (!records.length)
+          return json(
+            { error: "Record not found in the active workspace." },
+            404,
+          );
         if (request.method === "PATCH") {
-          const { changes } = await payload(request); const nextChanges = editableChanges(resource, changes);
-          if (!nextChanges) return json({ error: "Provide one or more valid editable fields." }, 400);
-          if (resource === "prospects") nextChanges.updated_by = session.user.id;
+          const { changes } = await payload(request);
+          const nextChanges = editableChanges(resource, changes);
+          if (!nextChanges)
+            return json(
+              { error: "Provide one or more valid editable fields." },
+              400,
+            );
+          if (resource === "prospects")
+            nextChanges.updated_by = session.user.id;
           else nextChanges.updated_by = session.user.id;
-          await supabaseDatabase(env, `/${table}?id=eq.${encodeURIComponent(recordId)}&team_id=eq.${encodeURIComponent(activeTeamId)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(nextChanges) });
+          await supabaseDatabase(
+            env,
+            `/${table}?id=eq.${encodeURIComponent(recordId)}&team_id=eq.${encodeURIComponent(activeTeamId)}`,
+            {
+              method: "PATCH",
+              headers: { Prefer: "return=minimal" },
+              body: JSON.stringify(nextChanges),
+            },
+          );
           return withCookies(json({ ok: true }), session.cookies);
         }
         if (resource === "prospects") {
-          const clients = await supabaseDatabase(env, `/clients?select=id&prospect_id=eq.${encodeURIComponent(recordId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`);
-          if (clients.length) return json({ error: "Delete the linked client record before deleting this prospect." }, 409);
+          const clients = await supabaseDatabase(
+            env,
+            `/clients?select=id&prospect_id=eq.${encodeURIComponent(recordId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`,
+          );
+          if (clients.length)
+            return json(
+              {
+                error:
+                  "Delete the linked client record before deleting this prospect.",
+              },
+              409,
+            );
         }
-        await supabaseDatabase(env, `/${table}?id=eq.${encodeURIComponent(recordId)}&team_id=eq.${encodeURIComponent(activeTeamId)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+        await supabaseDatabase(
+          env,
+          `/${table}?id=eq.${encodeURIComponent(recordId)}&team_id=eq.${encodeURIComponent(activeTeamId)}`,
+          { method: "DELETE", headers: { Prefer: "return=minimal" } },
+        );
         return withCookies(json({ ok: true }), session.cookies);
       }
 
-      if (path === "/__directory-admin/client-settings" && ["GET", "PUT"].includes(request.method)) {
-        if (request.method === "PUT" && !requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
-        const memberships = await ensureWorkspace(env, session.user); const profile = await profileFor(env, session.user.id); const activeMembership = memberships.find((membership) => membership.team_id === profile?.active_team_id) || memberships[0];
+      if (
+        path === "/__directory-admin/client-settings" &&
+        ["GET", "PUT"].includes(request.method)
+      ) {
+        if (request.method === "PUT" && !requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeMembership =
+          memberships.find(
+            (membership) => membership.team_id === profile?.active_team_id,
+          ) || memberships[0];
         if (request.method === "GET") {
-          const teams = await supabaseDatabase(env, `/teams?select=client_settings&id=eq.${encodeURIComponent(activeMembership.team_id)}&limit=1`);
-          return withCookies(json({ settings: teams[0]?.client_settings && typeof teams[0].client_settings === "object" ? { ...defaultClientSettings, ...teams[0].client_settings, invoiceTemplate: { ...defaultClientSettings.invoiceTemplate, ...(teams[0].client_settings.invoiceTemplate || {}) } } : defaultClientSettings }), session.cookies);
+          const teams = await supabaseDatabase(
+            env,
+            `/teams?select=client_settings&id=eq.${encodeURIComponent(activeMembership.team_id)}&limit=1`,
+          );
+          return withCookies(
+            json({
+              settings:
+                teams[0]?.client_settings &&
+                typeof teams[0].client_settings === "object"
+                  ? {
+                      ...defaultClientSettings,
+                      ...teams[0].client_settings,
+                      invoiceTemplate: {
+                        ...defaultClientSettings.invoiceTemplate,
+                        ...(teams[0].client_settings.invoiceTemplate || {}),
+                      },
+                    }
+                  : defaultClientSettings,
+            }),
+            session.cookies,
+          );
         }
-        if (!["owner", "admin"].includes(activeMembership?.role)) return json({ error: "Only workspace owners and admins can update Client settings." }, 403);
+        if (!["owner", "admin"].includes(activeMembership?.role))
+          return json(
+            {
+              error:
+                "Only workspace owners and admins can update Client settings.",
+            },
+            403,
+          );
         const settings = clientSettingsPayload(await payload(request));
-        if (!settings) return json({ error: "Provide valid Client stages, payment defaults, and invoice template settings." }, 400);
-        await supabaseDatabase(env, `/teams?id=eq.${encodeURIComponent(activeMembership.team_id)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ client_settings: settings }) });
+        if (!settings)
+          return json(
+            {
+              error:
+                "Provide valid Client stages, payment defaults, and invoice template settings.",
+            },
+            400,
+          );
+        await supabaseDatabase(
+          env,
+          `/teams?id=eq.${encodeURIComponent(activeMembership.team_id)}`,
+          {
+            method: "PATCH",
+            headers: { Prefer: "return=minimal" },
+            body: JSON.stringify({ client_settings: settings }),
+          },
+        );
         return withCookies(json({ settings }), session.cookies);
       }
 
       if (path === "/__directory-admin/stages" && request.method === "GET") {
-        const memberships = await ensureWorkspace(env, session.user); const profile = await profileFor(env, session.user.id); const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
-        const teams = await supabaseDatabase(env, `/teams?select=stage_definitions&id=eq.${encodeURIComponent(activeTeamId)}&limit=1`);
-        return withCookies(json({ stages: Array.isArray(teams[0]?.stage_definitions) ? teams[0].stage_definitions : [] }), session.cookies);
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        )
+          ? profile.active_team_id
+          : memberships[0]?.team_id;
+        const teams = await supabaseDatabase(
+          env,
+          `/teams?select=stage_definitions&id=eq.${encodeURIComponent(activeTeamId)}&limit=1`,
+        );
+        return withCookies(
+          json({
+            stages: Array.isArray(teams[0]?.stage_definitions)
+              ? teams[0].stage_definitions
+              : [],
+          }),
+          session.cookies,
+        );
       }
 
-      if (path === "/__directory-admin/scrape-keywords" && ["GET", "PUT"].includes(request.method)) {
-        if (request.method === "PUT" && !requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
-        const memberships = await ensureWorkspace(env, session.user); const profile = await profileFor(env, session.user.id); const activeMembership = memberships.find((membership) => membership.team_id === profile?.active_team_id) || memberships[0];
-        if (request.method === "GET") { const teams = await supabaseDatabase(env, `/teams?select=scrape_keywords&id=eq.${encodeURIComponent(activeMembership.team_id)}&limit=1`); return withCookies(json({ keywords: Array.isArray(teams[0]?.scrape_keywords) ? teams[0].scrape_keywords : [] }), session.cookies); }
-        if (!['owner', 'admin'].includes(activeMembership?.role)) return json({ error: "Only workspace owners and admins can update scrape keywords." }, 403);
-        const keywords = scrapeKeywordsPayload(await payload(request)); if (!keywords) return json({ error: "Provide up to 100 unique keywords." }, 400);
-        await supabaseDatabase(env, `/teams?id=eq.${encodeURIComponent(activeMembership.team_id)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ scrape_keywords: keywords }) });
+      if (
+        path === "/__directory-admin/scrape-keywords" &&
+        ["GET", "PUT"].includes(request.method)
+      ) {
+        if (request.method === "PUT" && !requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeMembership =
+          memberships.find(
+            (membership) => membership.team_id === profile?.active_team_id,
+          ) || memberships[0];
+        if (request.method === "GET") {
+          const teams = await supabaseDatabase(
+            env,
+            `/teams?select=scrape_keywords&id=eq.${encodeURIComponent(activeMembership.team_id)}&limit=1`,
+          );
+          return withCookies(
+            json({
+              keywords: Array.isArray(teams[0]?.scrape_keywords)
+                ? teams[0].scrape_keywords
+                : [],
+            }),
+            session.cookies,
+          );
+        }
+        if (!["owner", "admin"].includes(activeMembership?.role))
+          return json(
+            {
+              error:
+                "Only workspace owners and admins can update scrape keywords.",
+            },
+            403,
+          );
+        const keywords = scrapeKeywordsPayload(await payload(request));
+        if (!keywords)
+          return json({ error: "Provide up to 100 unique keywords." }, 400);
+        await supabaseDatabase(
+          env,
+          `/teams?id=eq.${encodeURIComponent(activeMembership.team_id)}`,
+          {
+            method: "PATCH",
+            headers: { Prefer: "return=minimal" },
+            body: JSON.stringify({ scrape_keywords: keywords }),
+          },
+        );
         return withCookies(json({ keywords }), session.cookies);
       }
 
       if (path === "/__directory-admin/stages" && request.method === "PUT") {
-        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
-        const { stages } = await payload(request); if (!Array.isArray(stages) || !stages.length || stages.length > 30 || stages.some((stage) => !stage || typeof stage.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(stage.id) || typeof stage.name !== "string" || !stage.name.trim() || stage.name.trim().length > 120)) return json({ error: "Provide between 1 and 30 valid stages." }, 400);
-        const memberships = await ensureWorkspace(env, session.user); const profile = await profileFor(env, session.user.id); const activeMembership = memberships.find((membership) => membership.team_id === profile?.active_team_id) || memberships[0];
-        if (!["owner", "admin"].includes(activeMembership?.role)) return json({ error: "Only workspace owners and admins can update stages." }, 403);
-        const normalized = stages.map((stage) => ({ id: stage.id, name: stage.name.trim() }));
-        if (new Set(normalized.map((stage) => stage.id)).size !== normalized.length) return json({ error: "Each stage must have a unique ID." }, 400);
-        const teams = await supabaseDatabase(env, `/teams?select=stage_definitions&id=eq.${encodeURIComponent(activeMembership.team_id)}&limit=1`);
-        const existingStages = Array.isArray(teams[0]?.stage_definitions) ? teams[0].stage_definitions : [];
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
+        const { stages } = await payload(request);
+        if (
+          !Array.isArray(stages) ||
+          !stages.length ||
+          stages.length > 30 ||
+          stages.some(
+            (stage) =>
+              !stage ||
+              typeof stage.id !== "string" ||
+              !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+                stage.id,
+              ) ||
+              typeof stage.name !== "string" ||
+              !stage.name.trim() ||
+              stage.name.trim().length > 120,
+          )
+        )
+          return json({ error: "Provide between 1 and 30 valid stages." }, 400);
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeMembership =
+          memberships.find(
+            (membership) => membership.team_id === profile?.active_team_id,
+          ) || memberships[0];
+        if (!["owner", "admin"].includes(activeMembership?.role))
+          return json(
+            { error: "Only workspace owners and admins can update stages." },
+            403,
+          );
+        const normalized = stages.map((stage) => ({
+          id: stage.id,
+          name: stage.name.trim(),
+        }));
+        if (
+          new Set(normalized.map((stage) => stage.id)).size !==
+          normalized.length
+        )
+          return json({ error: "Each stage must have a unique ID." }, 400);
+        const teams = await supabaseDatabase(
+          env,
+          `/teams?select=stage_definitions&id=eq.${encodeURIComponent(activeMembership.team_id)}&limit=1`,
+        );
+        const existingStages = Array.isArray(teams[0]?.stage_definitions)
+          ? teams[0].stage_definitions
+          : [];
         if (existingStages.length >= 2) {
-          const first = existingStages[0]; const last = existingStages[existingStages.length - 1]; const nextFirst = normalized[0]; const nextLast = normalized[normalized.length - 1];
-          if (!nextFirst || !nextLast || nextFirst.id !== first.id || nextFirst.name !== first.name || nextLast.id !== last.id || nextLast.name !== last.name) return json({ error: "The first To contact stage and final Client stage are protected." }, 400);
+          const first = existingStages[0];
+          const last = existingStages[existingStages.length - 1];
+          const nextFirst = normalized[0];
+          const nextLast = normalized[normalized.length - 1];
+          if (
+            !nextFirst ||
+            !nextLast ||
+            nextFirst.id !== first.id ||
+            nextFirst.name !== first.name ||
+            nextLast.id !== last.id ||
+            nextLast.name !== last.name
+          )
+            return json(
+              {
+                error:
+                  "The first To contact stage and final Client stage are protected.",
+              },
+              400,
+            );
         }
-        await supabaseDatabase(env, `/teams?id=eq.${encodeURIComponent(activeMembership.team_id)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ stage_definitions: normalized }) });
+        await supabaseDatabase(
+          env,
+          `/teams?id=eq.${encodeURIComponent(activeMembership.team_id)}`,
+          {
+            method: "PATCH",
+            headers: { Prefer: "return=minimal" },
+            body: JSON.stringify({ stage_definitions: normalized }),
+          },
+        );
         return withCookies(json({ stages: normalized }), session.cookies);
       }
 
-      if (path === "/__directory-admin/stages/ids" && request.method === "POST") {
-        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+      if (
+        path === "/__directory-admin/stages/ids" &&
+        request.method === "POST"
+      ) {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
         const { names } = await payload(request);
-        if (!Array.isArray(names) || !names.length || names.length > 30 || names.some((name) => typeof name !== "string" || !name.trim() || name.trim().length > 120)) return json({ error: "Provide between 1 and 30 valid stage names." }, 400);
-        return withCookies(json({ stages: names.map((name) => ({ id: crypto.randomUUID(), name: name.trim() })) }), session.cookies);
+        if (
+          !Array.isArray(names) ||
+          !names.length ||
+          names.length > 30 ||
+          names.some(
+            (name) =>
+              typeof name !== "string" ||
+              !name.trim() ||
+              name.trim().length > 120,
+          )
+        )
+          return json(
+            { error: "Provide between 1 and 30 valid stage names." },
+            400,
+          );
+        return withCookies(
+          json({
+            stages: names.map((name) => ({
+              id: crypto.randomUUID(),
+              name: name.trim(),
+            })),
+          }),
+          session.cookies,
+        );
       }
 
-      if (path === "/__directory-admin/prospect-workflows/stage" && request.method === "POST") {
-        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+      if (
+        path === "/__directory-admin/prospect-workflows/stage" &&
+        request.method === "POST"
+      ) {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
         const { prospectId, stageId, completed } = await payload(request);
-        if (typeof prospectId !== "string" || !/^[0-9a-f-]{36}$/i.test(prospectId) || typeof stageId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(stageId) || typeof completed !== "boolean") return json({ error: "The stage update is invalid." }, 400);
+        if (
+          typeof prospectId !== "string" ||
+          !/^[0-9a-f-]{36}$/i.test(prospectId) ||
+          typeof stageId !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+            stageId,
+          ) ||
+          typeof completed !== "boolean"
+        )
+          return json({ error: "The stage update is invalid." }, 400);
         const memberships = await ensureWorkspace(env, session.user);
         const profile = await profileFor(env, session.user.id);
-        const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
-        const teams = await supabaseDatabase(env, `/teams?select=stage_definitions&id=eq.${encodeURIComponent(activeTeamId)}&limit=1`);
-        const stageDefinitions = Array.isArray(teams[0]?.stage_definitions) ? teams[0].stage_definitions : [];
-        if (!stageDefinitions.some((stage) => stage?.id === stageId)) return json({ error: "That stage is not available in this workspace." }, 400);
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        )
+          ? profile.active_team_id
+          : memberships[0]?.team_id;
+        const teams = await supabaseDatabase(
+          env,
+          `/teams?select=stage_definitions&id=eq.${encodeURIComponent(activeTeamId)}&limit=1`,
+        );
+        const stageDefinitions = Array.isArray(teams[0]?.stage_definitions)
+          ? teams[0].stage_definitions
+          : [];
+        if (!stageDefinitions.some((stage) => stage?.id === stageId))
+          return json(
+            { error: "That stage is not available in this workspace." },
+            400,
+          );
         const clientStageId = stageDefinitions[stageDefinitions.length - 1]?.id;
-        const prospects = await supabaseDatabase(env, `/prospects?select=id,title&id=eq.${encodeURIComponent(prospectId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`);
-        if (!prospects.length) return json({ error: "Prospect not found in the active workspace." }, 404);
-        const workflows = await supabaseDatabase(env, `/prospect_workflows?select=stage_states&prospect_id=eq.${encodeURIComponent(prospectId)}&limit=1`);
-        const stageStates = { ...(workflows[0]?.stage_states || {}), [stageId]: completed };
-        await supabaseDatabase(env, "/prospect_workflows?on_conflict=prospect_id", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=representation" }, body: JSON.stringify({ prospect_id: prospectId, team_id: activeTeamId, stage_states: stageStates, ...(workflows[0] ? {} : { created_by: session.user.id }), updated_by: session.user.id }) });
+        const prospects = await supabaseDatabase(
+          env,
+          `/prospects?select=id,title&id=eq.${encodeURIComponent(prospectId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`,
+        );
+        if (!prospects.length)
+          return json(
+            { error: "Prospect not found in the active workspace." },
+            404,
+          );
+        const workflows = await supabaseDatabase(
+          env,
+          `/prospect_workflows?select=stage_states&prospect_id=eq.${encodeURIComponent(prospectId)}&limit=1`,
+        );
+        const stageStates = {
+          ...(workflows[0]?.stage_states || {}),
+          [stageId]: completed,
+        };
+        await supabaseDatabase(
+          env,
+          "/prospect_workflows?on_conflict=prospect_id",
+          {
+            method: "POST",
+            headers: {
+              Prefer: "resolution=merge-duplicates,return=representation",
+            },
+            body: JSON.stringify({
+              prospect_id: prospectId,
+              team_id: activeTeamId,
+              stage_states: stageStates,
+              ...(workflows[0] ? {} : { created_by: session.user.id }),
+              updated_by: session.user.id,
+            }),
+          },
+        );
         let clientId = null;
         if (completed && stageId === clientStageId) {
-          const name = String(prospects[0].title || "Unnamed client").trim().slice(0, 240) || "Unnamed client";
-          const clients = await supabaseDatabase(env, "/clients?on_conflict=team_id,prospect_id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify({ team_id: activeTeamId, prospect_id: prospectId, name, created_by: session.user.id, updated_by: session.user.id }) });
+          const name =
+            String(prospects[0].title || "Unnamed client")
+              .trim()
+              .slice(0, 240) || "Unnamed client";
+          const clients = await supabaseDatabase(
+            env,
+            "/clients?on_conflict=team_id,prospect_id",
+            {
+              method: "POST",
+              headers: {
+                Prefer: "resolution=ignore-duplicates,return=representation",
+              },
+              body: JSON.stringify({
+                team_id: activeTeamId,
+                prospect_id: prospectId,
+                name,
+                created_by: session.user.id,
+                updated_by: session.user.id,
+              }),
+            },
+          );
           clientId = clients[0]?.id || null;
         }
-        return withCookies(json({ ok: true, stageStates, clientId }), session.cookies);
+        return withCookies(
+          json({ ok: true, stageStates, clientId }),
+          session.cookies,
+        );
       }
 
-      if (path === "/__directory-admin/prospect-workflows/notes" && request.method === "POST") {
-        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+      if (
+        path === "/__directory-admin/prospect-workflows/notes" &&
+        request.method === "POST"
+      ) {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
         const { prospectId, note } = await payload(request);
-        if (typeof prospectId !== "string" || !/^[0-9a-f-]{36}$/i.test(prospectId) || typeof note !== "string" || !note.trim() || note.trim().length > 5000) return json({ error: "Provide a prospect and a note up to 5,000 characters." }, 400);
+        if (
+          typeof prospectId !== "string" ||
+          !/^[0-9a-f-]{36}$/i.test(prospectId) ||
+          typeof note !== "string" ||
+          !note.trim() ||
+          note.trim().length > 5000
+        )
+          return json(
+            { error: "Provide a prospect and a note up to 5,000 characters." },
+            400,
+          );
         const memberships = await ensureWorkspace(env, session.user);
         const profile = await profileFor(env, session.user.id);
-        const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
-        const prospects = await supabaseDatabase(env, `/${prospectTable(env)}?select=id&id=eq.${encodeURIComponent(prospectId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`);
-        if (!prospects.length) return json({ error: "Prospect not found in the active workspace." }, 404);
-        const workflows = await supabaseDatabase(env, `/prospect_workflows?select=notes&prospect_id=eq.${encodeURIComponent(prospectId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`);
-        const existingNotes = Array.isArray(workflows[0]?.notes) ? workflows[0].notes : typeof workflows[0]?.notes === "string" && workflows[0].notes.trim() ? [{ id: "legacy-note", text: workflows[0].notes.trim() }] : [];
-        const notes = [...existingNotes, { id: crypto.randomUUID(), text: note.trim(), created_at: new Date().toISOString(), created_by: session.user.id }];
-        await supabaseDatabase(env, "/prospect_workflows?on_conflict=prospect_id", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ prospect_id: prospectId, team_id: activeTeamId, notes, ...(workflows[0] ? {} : { created_by: session.user.id }), updated_by: session.user.id }) });
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        )
+          ? profile.active_team_id
+          : memberships[0]?.team_id;
+        const prospects = await supabaseDatabase(
+          env,
+          `/${prospectTable(env)}?select=id&id=eq.${encodeURIComponent(prospectId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`,
+        );
+        if (!prospects.length)
+          return json(
+            { error: "Prospect not found in the active workspace." },
+            404,
+          );
+        const workflows = await supabaseDatabase(
+          env,
+          `/prospect_workflows?select=notes&prospect_id=eq.${encodeURIComponent(prospectId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`,
+        );
+        const existingNotes = Array.isArray(workflows[0]?.notes)
+          ? workflows[0].notes
+          : typeof workflows[0]?.notes === "string" && workflows[0].notes.trim()
+            ? [{ id: "legacy-note", text: workflows[0].notes.trim() }]
+            : [];
+        const notes = [
+          ...existingNotes,
+          {
+            id: crypto.randomUUID(),
+            text: note.trim(),
+            created_at: new Date().toISOString(),
+            created_by: session.user.id,
+          },
+        ];
+        await supabaseDatabase(
+          env,
+          "/prospect_workflows?on_conflict=prospect_id",
+          {
+            method: "POST",
+            headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+            body: JSON.stringify({
+              prospect_id: prospectId,
+              team_id: activeTeamId,
+              notes,
+              ...(workflows[0] ? {} : { created_by: session.user.id }),
+              updated_by: session.user.id,
+            }),
+          },
+        );
         return withCookies(json({ notes }), session.cookies);
       }
 
@@ -591,34 +1811,113 @@ export default {
         await acceptPendingInvitations(env, session.user);
         const memberships = await ensureWorkspace(env, session.user);
         const profile = await profileFor(env, session.user.id);
-        return withCookies(json({ teams: memberships.map((membership) => ({ id: membership.team_id, name: membership.teams?.name || "Untitled workspace", role: membership.role })), activeTeamId: profile?.active_team_id || memberships[0]?.team_id || null }), session.cookies);
+        return withCookies(
+          json({
+            teams: memberships.map((membership) => ({
+              id: membership.team_id,
+              name: membership.teams?.name || "Untitled workspace",
+              role: membership.role,
+            })),
+            activeTeamId:
+              profile?.active_team_id || memberships[0]?.team_id || null,
+          }),
+          session.cookies,
+        );
       }
 
-      if (path === "/__directory-admin/teams/active" && request.method === "POST") {
-        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+      if (
+        path === "/__directory-admin/teams/active" &&
+        request.method === "POST"
+      ) {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
         const { teamId } = await payload(request);
         const memberships = await membershipsFor(env, session.user.id);
-        if (typeof teamId !== "string" || !memberships.some((membership) => membership.team_id === teamId)) return json({ error: "You do not have access to that workspace." }, 403);
-        await supabaseDatabase(env, `/Profiles?id=eq.${encodeURIComponent(session.user.id)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ active_team_id: teamId }) });
-        return withCookies(json({ ok: true, activeTeamId: teamId }), session.cookies);
+        if (
+          typeof teamId !== "string" ||
+          !memberships.some((membership) => membership.team_id === teamId)
+        )
+          return json(
+            { error: "You do not have access to that workspace." },
+            403,
+          );
+        await supabaseDatabase(
+          env,
+          `/Profiles?id=eq.${encodeURIComponent(session.user.id)}`,
+          {
+            method: "PATCH",
+            headers: { Prefer: "return=minimal" },
+            body: JSON.stringify({ active_team_id: teamId }),
+          },
+        );
+        return withCookies(
+          json({ ok: true, activeTeamId: teamId }),
+          session.cookies,
+        );
       }
 
-      if (path === "/__directory-admin/teams/invitations" && request.method === "POST") {
-        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+      if (
+        path === "/__directory-admin/teams/invitations" &&
+        request.method === "POST"
+      ) {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
         const { email, role } = await payload(request);
         const invitee = normalizeEmail(email);
-        if (!/^\S+@\S+\.\S+$/.test(invitee)) return json({ error: "Enter a valid email address." }, 400);
-        if (!["admin", "member"].includes(role)) return json({ error: "Choose a valid workspace role." }, 400);
+        if (!/^\S+@\S+\.\S+$/.test(invitee))
+          return json({ error: "Enter a valid email address." }, 400);
+        if (!["admin", "member"].includes(role))
+          return json({ error: "Choose a valid workspace role." }, 400);
         const profile = await profileFor(env, session.user.id);
         const memberships = await ensureWorkspace(env, session.user);
-        const activeMembership = memberships.find((membership) => membership.team_id === profile?.active_team_id) || memberships[0];
-        if (!activeMembership || !["owner", "admin"].includes(activeMembership.role)) return json({ error: "Only workspace owners and admins can invite teammates." }, 403);
-        const invitations = await supabaseDatabase(env, "/team_invitations?on_conflict=team_id,email", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=representation" }, body: JSON.stringify({ team_id: activeMembership.team_id, email: invitee, role, invited_by: session.user.id, invited_at: new Date().toISOString(), accepted_at: null, revoked_at: null }) });
+        const activeMembership =
+          memberships.find(
+            (membership) => membership.team_id === profile?.active_team_id,
+          ) || memberships[0];
+        if (
+          !activeMembership ||
+          !["owner", "admin"].includes(activeMembership.role)
+        )
+          return json(
+            { error: "Only workspace owners and admins can invite teammates." },
+            403,
+          );
+        const invitations = await supabaseDatabase(
+          env,
+          "/team_invitations?on_conflict=team_id,email",
+          {
+            method: "POST",
+            headers: {
+              Prefer: "resolution=merge-duplicates,return=representation",
+            },
+            body: JSON.stringify({
+              team_id: activeMembership.team_id,
+              email: invitee,
+              role,
+              invited_by: session.user.id,
+              invited_at: new Date().toISOString(),
+              accepted_at: null,
+              revoked_at: null,
+            }),
+          },
+        );
         const invitation = invitations[0];
         try {
-          await supabaseJson(env, "/invite", { method: "POST", body: JSON.stringify({ email: invitee, data: { team_id: activeMembership.team_id, invitation_id: invitation?.id }, redirect_to: `${appUrl(env, request)}/__directory-admin/auth/confirm` }) });
+          await supabaseJson(env, "/invite", {
+            method: "POST",
+            body: JSON.stringify({
+              email: invitee,
+              data: {
+                team_id: activeMembership.team_id,
+                invitation_id: invitation?.id,
+              },
+              redirect_to: `${appUrl(env, request)}/__directory-admin/auth/confirm`,
+            }),
+          });
         } catch (error) {
-          throw new Error(error.message || "Could not send the invitation email.");
+          throw new Error(
+            error.message || "Could not send the invitation email.",
+          );
         }
         return withCookies(json({ ok: true }), session.cookies);
       }
@@ -626,61 +1925,255 @@ export default {
       if (path === "/__directory-admin/places" && request.method === "GET") {
         const memberships = await ensureWorkspace(env, session.user);
         const profile = await profileFor(env, session.user.id);
-        const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
-        if (!activeTeamId) return withCookies(json({ places: [], total: 0, page: 1, pageSize: queryNumber(url.searchParams.get("pageSize"), 25, 100) }), session.cookies);
-        return withCookies(json(await supabasePractices(env, url, activeTeamId)), session.cookies);
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        )
+          ? profile.active_team_id
+          : memberships[0]?.team_id;
+        if (!activeTeamId)
+          return withCookies(
+            json({
+              places: [],
+              total: 0,
+              page: 1,
+              pageSize: queryNumber(url.searchParams.get("pageSize"), 25, 100),
+            }),
+            session.cookies,
+          );
+        return withCookies(
+          json(await supabasePractices(env, url, activeTeamId)),
+          session.cookies,
+        );
       }
 
-      if (path === "/__directory-admin/intake-leads" && request.method === "GET") {
+      if (
+        path === "/__directory-admin/places/import" &&
+        request.method === "POST"
+      ) {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
+        const records = importRecords(
+          await payload(request),
+          new Set([
+            "title",
+            "city",
+            "categoryName",
+            "address",
+            "phone",
+            "email",
+            "website",
+            "description",
+          ]),
+        );
+        if (records.some((record) => !record.title))
+          return json(
+            { error: "Map a business name for every prospect." },
+            400,
+          );
         const memberships = await ensureWorkspace(env, session.user);
         const profile = await profileFor(env, session.user.id);
-        const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
-        if (!activeTeamId) return withCookies(json({ leads: [], total: 0, page: 1, pageSize: queryNumber(url.searchParams.get("pageSize"), 25, 100) }), session.cookies);
-        return withCookies(json(await supabaseIntakeLeads(env, url, activeTeamId)), session.cookies);
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        )
+          ? profile.active_team_id
+          : memberships[0]?.team_id;
+        if (!activeTeamId)
+          return json({ error: "No active workspace is available." }, 403);
+        await insertImportedRecords(
+          env,
+          prospectTable(env),
+          records.map((record) => ({
+            ...record,
+            team_id: activeTeamId,
+            created_by: session.user.id,
+            updated_by: session.user.id,
+          })),
+        );
+        return withCookies(
+          json({ ok: true, imported: records.length }),
+          session.cookies,
+        );
       }
 
-      if (path === "/__directory-admin/scrapes/create" && request.method === "POST") {
-        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+      if (
+        path === "/__directory-admin/intake-leads" &&
+        request.method === "GET"
+      ) {
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        )
+          ? profile.active_team_id
+          : memberships[0]?.team_id;
+        if (!activeTeamId)
+          return withCookies(
+            json({
+              leads: [],
+              total: 0,
+              page: 1,
+              pageSize: queryNumber(url.searchParams.get("pageSize"), 25, 100),
+            }),
+            session.cookies,
+          );
+        return withCookies(
+          json(await supabaseIntakeLeads(env, url, activeTeamId)),
+          session.cookies,
+        );
+      }
+
+      if (
+        path === "/__directory-admin/intake-leads/import" &&
+        request.method === "POST"
+      ) {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
+        const records = importLeadRecords(await payload(request));
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        )
+          ? profile.active_team_id
+          : memberships[0]?.team_id;
+        if (!activeTeamId)
+          return json({ error: "No active workspace is available." }, 403);
+        await insertImportedRecords(
+          env,
+          "intake_leads",
+          records.map((record) => ({ ...record, team_id: activeTeamId })),
+        );
+        return withCookies(
+          json({ ok: true, imported: records.length }),
+          session.cookies,
+        );
+      }
+
+      if (
+        path === "/__directory-admin/scrapes/create" &&
+        request.method === "POST"
+      ) {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
         const input = scrapeRequestPayload(await payload(request));
-        if (!input) return json({ error: "Choose a country, city, 1–20 keywords, and a maximum from 1 to 1,000 places." }, 400);
+        if (!input)
+          return json(
+            {
+              error:
+                "Choose a country, city, 1–20 keywords, and a maximum from 1 to 1,000 places.",
+            },
+            400,
+          );
         const memberships = await ensureWorkspace(env, session.user);
         const profile = await profileFor(env, session.user.id);
-        const activeMembership = memberships.find((membership) => membership.team_id === profile?.active_team_id) || memberships[0];
-        if (!activeMembership) return json({ error: "No active workspace is available." }, 403);
-        const cooldownKey = claimScrapeRequestCooldown(activeMembership.team_id, session.user.id);
+        const activeMembership =
+          memberships.find(
+            (membership) => membership.team_id === profile?.active_team_id,
+          ) || memberships[0];
+        if (!activeMembership)
+          return json({ error: "No active workspace is available." }, 403);
+        const cooldownKey = claimScrapeRequestCooldown(
+          activeMembership.team_id,
+          session.user.id,
+        );
         let scrapeRequest;
         try {
-          scrapeRequest = await createScrapeRequest(env, input, activeMembership.team_id, session.user.id);
-          await logAuthActivity(env, request, { email: session.user.email, userId: session.user.id, teamId: activeMembership.team_id, scrapeRequestId: scrapeRequest.id, event: "scrape_launched", outcome: "success" });
-          const result = await requestScrape(env, input, activeMembership.team_id, session.user.id, scrapeRequest.id);
-          await setScrapeRequestStatus(env, scrapeRequest.id, "accepted").catch(() => {});
-          return withCookies(json({ ok: true, result, requestId: scrapeRequest.id, startedAt: scrapeRequest.created_at }), session.cookies);
+          scrapeRequest = await createScrapeRequest(
+            env,
+            input,
+            activeMembership.team_id,
+            session.user.id,
+          );
+          await logAuthActivity(env, request, {
+            email: session.user.email,
+            userId: session.user.id,
+            teamId: activeMembership.team_id,
+            scrapeRequestId: scrapeRequest.id,
+            event: "scrape_launched",
+            outcome: "success",
+          });
+          const result = await requestScrape(
+            env,
+            input,
+            activeMembership.team_id,
+            session.user.id,
+            scrapeRequest.id,
+          );
+          await setScrapeRequestStatus(env, scrapeRequest.id, "accepted").catch(
+            () => {},
+          );
+          return withCookies(
+            json({
+              ok: true,
+              result,
+              requestId: scrapeRequest.id,
+              startedAt: scrapeRequest.created_at,
+            }),
+            session.cookies,
+          );
         } catch (error) {
           scrapeRequestCooldowns.delete(cooldownKey);
-          if (scrapeRequest?.id) await setScrapeRequestStatus(env, scrapeRequest.id, "webhook_failed").catch(() => {});
+          if (scrapeRequest?.id)
+            await setScrapeRequestStatus(
+              env,
+              scrapeRequest.id,
+              "webhook_failed",
+            ).catch(() => {});
           throw error;
         }
       }
 
-      if (path === "/__directory-admin/scrapes/latest" && request.method === "GET") {
+      if (
+        path === "/__directory-admin/scrapes/latest" &&
+        request.method === "GET"
+      ) {
         const memberships = await ensureWorkspace(env, session.user);
         const profile = await profileFor(env, session.user.id);
-        const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
-        if (!activeTeamId) return withCookies(json({ prospects: [] }), session.cookies);
-        return withCookies(json(await recentScrapeProspects(env, activeTeamId, session.user.id, url.searchParams.get("requestId"))), session.cookies);
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        )
+          ? profile.active_team_id
+          : memberships[0]?.team_id;
+        if (!activeTeamId)
+          return withCookies(json({ prospects: [] }), session.cookies);
+        return withCookies(
+          json(
+            await recentScrapeProspects(
+              env,
+              activeTeamId,
+              session.user.id,
+              url.searchParams.get("requestId"),
+            ),
+          ),
+          session.cookies,
+        );
       }
 
-      if (path === "/__directory-admin/scrapes/history" && request.method === "GET") {
+      if (
+        path === "/__directory-admin/scrapes/history" &&
+        request.method === "GET"
+      ) {
         const memberships = await ensureWorkspace(env, session.user);
         const profile = await profileFor(env, session.user.id);
-        const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
-        if (!activeTeamId) return withCookies(json({ requests: [] }), session.cookies);
-        return withCookies(json(await scrapeHistory(env, activeTeamId, session.user.id)), session.cookies);
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        )
+          ? profile.active_team_id
+          : memberships[0]?.team_id;
+        if (!activeTeamId)
+          return withCookies(json({ requests: [] }), session.cookies);
+        return withCookies(
+          json(await scrapeHistory(env, activeTeamId, session.user.id)),
+          session.cookies,
+        );
       }
 
       return json({ error: "Not found." }, 404);
     } catch (error) {
-      return json({ error: error instanceof Error ? error.message : "Internal error." }, error?.status || 500);
+      return json(
+        { error: error instanceof Error ? error.message : "Internal error." },
+        error?.status || 500,
+      );
     }
   },
 };

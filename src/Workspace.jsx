@@ -4,255 +4,1795 @@ import LoadingIndicator from "./components/LoadingIndicator";
 import NavigationIcon from "./components/NavigationIcon";
 import SettingsPanel from "./components/SettingsPanel";
 import TemplatePanel from "./components/TemplatePanel";
+import ImportRecordsPanel from "./components/ImportRecordsPanel";
 import { scrapeCountries, scrapeLocations } from "./data/scrapeLocations";
-const defaultStageNames = ["To contact", "Follow-up", "Replied", "Demo", "Client"];
-const navigation = [
-    { id: "prospects", label: "Prospects", path: "/prospects", icon: "prospects" },
-    { id: "leads", label: "Leads", path: "/leads", icon: "leads" },
-    { id: "clients", label: "Clients", path: "/clients", icon: "clients" },
-    { id: "scrapes", label: "Scrapes", path: "/scrapes", icon: "scrapes" },
-    { id: "email", label: "Email templates", path: "/email-templates", icon: "email" },
-    { id: "whatsapp", label: "WhatsApp templates", path: "/whatsapp-templates", icon: "whatsapp" },
-    { id: "settings", label: "Settings", path: "/settings", icon: "settings" },
+const defaultStageNames = [
+  "To contact",
+  "Follow-up",
+  "Replied",
+  "Demo",
+  "Client",
 ];
-const value = (item, keys, fallback = "") => keys.map((key) => item[key]).find((entry) => entry !== undefined && entry !== null && String(entry).trim() !== "") || fallback;
-const webUrl = (item) => item && /^https?:\/\//i.test(item) ? item : item ? `https://${item}` : "";
-const readStages = (key) => { try {
+const prospectImportFields = [
+  [
+    "title",
+    "Business name",
+    ["businessname", "name", "title", "company", "companyname"],
+  ],
+  ["city", "City", ["city", "town"]],
+  [
+    "categoryName",
+    "Specialty",
+    ["specialty", "category", "categoryname", "industry"],
+  ],
+  ["address", "Address", ["address", "fulladdress"]],
+  ["phone", "Phone", ["phone", "telephone", "phonenumber", "mobile"]],
+  ["email", "Email", ["email", "emailaddress"]],
+  ["website", "Website", ["website", "url", "site", "web"]],
+  ["description", "Description", ["description", "about", "notes"]],
+].map(([key, label, aliases]) => ({ key, label, aliases }));
+const leadImportFields = [
+  ["name", "Name", ["name", "fullname", "firstname", "contactname"]],
+  ["email", "Email", ["email", "emailaddress"]],
+  ["phone", "Phone", ["phone", "telephone", "phonenumber", "mobile"]],
+  ["whatsapp", "WhatsApp", ["whatsapp", "whatsappnumber"]],
+  ["message", "Message", ["message", "enquiry", "inquiry", "notes"]],
+  ["form_url", "Form URL", ["formurl", "sourceurl", "url"]],
+  ["platform", "Platform", ["platform", "source"]],
+  [
+    "received_at",
+    "Received at",
+    ["receivedat", "date", "createdat", "submittedat"],
+  ],
+].map(([key, label, aliases]) => ({ key, label, aliases }));
+const navigation = [
+  {
+    id: "prospects",
+    label: "Prospects",
+    path: "/prospects",
+    icon: "prospects",
+  },
+  { id: "leads", label: "Leads", path: "/leads", icon: "leads" },
+  { id: "clients", label: "Clients", path: "/clients", icon: "clients" },
+  { id: "scrapes", label: "Scrapes", path: "/scrapes", icon: "scrapes" },
+  {
+    id: "email",
+    label: "Email templates",
+    path: "/email-templates",
+    icon: "email",
+  },
+  {
+    id: "whatsapp",
+    label: "WhatsApp templates",
+    path: "/whatsapp-templates",
+    icon: "whatsapp",
+  },
+  { id: "settings", label: "Settings", path: "/settings", icon: "settings" },
+];
+const value = (item, keys, fallback = "") =>
+  keys
+    .map((key) => item[key])
+    .find(
+      (entry) =>
+        entry !== undefined && entry !== null && String(entry).trim() !== "",
+    ) || fallback;
+const webUrl = (item) =>
+  item && /^https?:\/\//i.test(item) ? item : item ? `https://${item}` : "";
+const readStages = (key) => {
+  try {
     const saved = JSON.parse(localStorage.getItem(key) || "[]");
-    return Array.isArray(saved) && saved.length && saved.every((stage) => stage && typeof stage.id === "string" && typeof stage.name === "string" && stage.name.trim()) ? saved : [];
-}
-catch {
+    return Array.isArray(saved) &&
+      saved.length &&
+      saved.every(
+        (stage) =>
+          stage &&
+          typeof stage.id === "string" &&
+          typeof stage.name === "string" &&
+          stage.name.trim(),
+      )
+      ? saved
+      : [];
+  } catch {
     return [];
-} };
+  }
+};
 function sectionForPath(pathname) {
-    if (pathname === "/scripts")
-        return "scrapes";
-    return navigation.find((item) => item.path === pathname)?.id || "prospects";
+  if (pathname === "/scripts") return "scrapes";
+  return navigation.find((item) => item.path === pathname)?.id || "prospects";
 }
-function normalize(place, index, stages) { const workflow = Array.isArray(place.prospect_workflows) ? place.prospect_workflows[0] : place.prospect_workflows; const savedStageStates = workflow?.stage_states; const stageStates = savedStageStates && Object.keys(savedStageStates).length ? savedStageStates : stages[0]?.id ? { [stages[0].id]: true } : {}; const savedNotes = Array.isArray(workflow?.notes) ? workflow.notes : typeof workflow?.notes === "string" && workflow.notes.trim() ? [{ id: "legacy-note", text: workflow.notes.trim() }] : []; const activeStage = stages.find((stage) => stageStates[stage.id] === true); return { raw: place, id: value(place, ["id", "placeId", "place_id", "cid"], `place-${index}`), name: value(place, ["title", "business_name", "name"], "Unnamed prospect"), city: value(place, ["city", "city_name", "city_slug"], "Unknown city"), specialty: value(place, ["categoryName", "specialty", "specialty_slug", "category"], "Unspecified"), stageStates, notes: savedNotes, status: activeStage?.name || stages[0]?.name || "To contact" }; }
-function formatPhone(phone) { const raw = String(phone || "").trim(); const digits = raw.replace(/\D/g, ""); if (/^212\d{9}$/.test(digits)) return `+212 ${digits.slice(3, 6)} ${digits.slice(6, 9)} ${digits.slice(9)}`; if (/^0\d{9}$/.test(digits)) return `${digits.slice(0, 2)} ${digits.slice(2, 4)} ${digits.slice(4, 6)} ${digits.slice(6, 8)} ${digits.slice(8)}`; return raw; }
-function phoneHref(phone) { const raw = String(phone || "").trim(); const digits = raw.replace(/\D/g, ""); if (!digits) return ""; if (raw.startsWith("+")) return `tel:+${digits}`; if (raw.startsWith("00")) return `tel:+${digits.slice(2)}`; if (/^212\d{9}$/.test(digits)) return `tel:+${digits}`; return `tel:${digits}`; }
-function whatsappNumber(phone) { const digits = String(phone || "").replace(/\D/g, ""); if (/^00\d+$/.test(digits)) return digits.slice(2); if (/^0\d{9}$/.test(digits)) return `212${digits.slice(1)}`; return /^\d{7,15}$/.test(digits) ? digits : ""; }
-function whatsappHref(phone, message) { const number = whatsappNumber(phone); return number ? `https://wa.me/${number}?text=${encodeURIComponent(message)}` : ""; }
-function applyWhatsappTemplate(template, name) { return (template || "Hello {{name}},").replace(/{{\s*(name|nom|first_name)\s*}}/gi, name || "there"); }
-function reviewsFor(place) { return ["reviews", "google_reviews", "review_data"].map((key) => place?.[key]).find(Array.isArray) || []; }
+function normalize(place, index, stages) {
+  const workflow = Array.isArray(place.prospect_workflows)
+    ? place.prospect_workflows[0]
+    : place.prospect_workflows;
+  const savedStageStates = workflow?.stage_states;
+  const stageStates =
+    savedStageStates && Object.keys(savedStageStates).length
+      ? savedStageStates
+      : stages[0]?.id
+        ? { [stages[0].id]: true }
+        : {};
+  const savedNotes = Array.isArray(workflow?.notes)
+    ? workflow.notes
+    : typeof workflow?.notes === "string" && workflow.notes.trim()
+      ? [{ id: "legacy-note", text: workflow.notes.trim() }]
+      : [];
+  const activeStage = stages.find((stage) => stageStates[stage.id] === true);
+  return {
+    raw: place,
+    id: value(place, ["id", "placeId", "place_id", "cid"], `place-${index}`),
+    name: value(place, ["title", "business_name", "name"], "Unnamed prospect"),
+    city: value(place, ["city", "city_name", "city_slug"], "Unknown city"),
+    specialty: value(
+      place,
+      ["categoryName", "specialty", "specialty_slug", "category"],
+      "Unspecified",
+    ),
+    stageStates,
+    notes: savedNotes,
+    status: activeStage?.name || stages[0]?.name || "To contact",
+  };
+}
+function formatPhone(phone) {
+  const raw = String(phone || "").trim();
+  const digits = raw.replace(/\D/g, "");
+  if (/^212\d{9}$/.test(digits))
+    return `+212 ${digits.slice(3, 6)} ${digits.slice(6, 9)} ${digits.slice(9)}`;
+  if (/^0\d{9}$/.test(digits))
+    return `${digits.slice(0, 2)} ${digits.slice(2, 4)} ${digits.slice(4, 6)} ${digits.slice(6, 8)} ${digits.slice(8)}`;
+  return raw;
+}
+function phoneHref(phone) {
+  const raw = String(phone || "").trim();
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return "";
+  if (raw.startsWith("+")) return `tel:+${digits}`;
+  if (raw.startsWith("00")) return `tel:+${digits.slice(2)}`;
+  if (/^212\d{9}$/.test(digits)) return `tel:+${digits}`;
+  return `tel:${digits}`;
+}
+function whatsappNumber(phone) {
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (/^00\d+$/.test(digits)) return digits.slice(2);
+  if (/^0\d{9}$/.test(digits)) return `212${digits.slice(1)}`;
+  return /^\d{7,15}$/.test(digits) ? digits : "";
+}
+function whatsappHref(phone, message) {
+  const number = whatsappNumber(phone);
+  return number
+    ? `https://wa.me/${number}?text=${encodeURIComponent(message)}`
+    : "";
+}
+function applyWhatsappTemplate(template, name) {
+  return (template || "Hello {{name}},").replace(
+    /{{\s*(name|nom|first_name)\s*}}/gi,
+    name || "there",
+  );
+}
+function reviewsFor(place) {
+  return (
+    ["reviews", "google_reviews", "review_data"]
+      .map((key) => place?.[key])
+      .find(Array.isArray) || []
+  );
+}
 function leadLabel(lead) {
-    const payload = lead?.form_payload && typeof lead.form_payload === "object" && !Array.isArray(lead.form_payload) ? lead.form_payload : {};
-    return value(payload, ["name", "full_name", "first_name", "email", "phone", "whatsapp"], "Untitled lead");
+  const payload =
+    lead?.form_payload &&
+    typeof lead.form_payload === "object" &&
+    !Array.isArray(lead.form_payload)
+      ? lead.form_payload
+      : {};
+  return value(
+    payload,
+    ["name", "full_name", "first_name", "email", "phone", "whatsapp"],
+    "Untitled lead",
+  );
 }
 function leadValue(value) {
-    if (value === null || value === undefined || value === "") return "—";
-    if (typeof value === "object") return JSON.stringify(value, null, 2);
-    return String(value);
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "object") return JSON.stringify(value, null, 2);
+  return String(value);
 }
-function labelForKey(key) { return String(key).replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()); }
-function ProspectNotesDrawer({ open, prospect, draft, onDraftChange, onAdd, onClose, saving, status }) {
-    const notes = Array.isArray(prospect?.notes) ? prospect.notes : [];
-    return <><button type="button" className={`prospect-notes-backdrop${open ? " is-open" : ""}`} aria-label="Close notes" tabIndex={open ? 0 : -1} onClick={onClose}/><aside className={`prospect-notes-drawer${open ? " is-open" : ""}`} aria-hidden={!open} aria-label="Prospect notes"><header><div><span className="crm-kicker">PROSPECT NOTES</span><h2>{prospect?.name || "Notes"}</h2></div><SecondaryTextButton type="button" onClick={onClose}>Close</SecondaryTextButton></header><div className="prospect-notes-list">{notes.length ? notes.map((note, index) => <article key={note?.id || `${note?.created_at || "note"}-${index}`}><p>{typeof note === "string" ? note : note?.text}</p>{note?.created_at && <time dateTime={note.created_at}>{new Date(note.created_at).toLocaleString()}</time>}</article>) : <p className="prospect-notes-empty">No notes yet. Add the first note below.</p>}</div><form className="prospect-note-form" onSubmit={onAdd}><label>Add a note<textarea value={draft} onChange={(event) => onDraftChange(event.target.value)} maxLength="5000" rows="5" placeholder="Write a note about this prospect…"/></label><PrimaryTextButton type="submit" disabled={saving || !draft.trim()}>{saving ? "Saving…" : "Add note"}</PrimaryTextButton>{status && <p role="status">{status}</p>}</form></aside></>;
+function labelForKey(key) {
+  return String(key)
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+function ProspectNotesDrawer({
+  open,
+  prospect,
+  draft,
+  onDraftChange,
+  onAdd,
+  onClose,
+  saving,
+  status,
+}) {
+  const notes = Array.isArray(prospect?.notes) ? prospect.notes : [];
+  return (
+    <>
+      <button
+        type="button"
+        className={`prospect-notes-backdrop${open ? " is-open" : ""}`}
+        aria-label="Close notes"
+        tabIndex={open ? 0 : -1}
+        onClick={onClose}
+      />
+      <aside
+        className={`prospect-notes-drawer${open ? " is-open" : ""}`}
+        aria-hidden={!open}
+        aria-label="Prospect notes"
+      >
+        <header>
+          <div>
+            <span className="crm-kicker">PROSPECT NOTES</span>
+            <h2>{prospect?.name || "Notes"}</h2>
+          </div>
+          <SecondaryTextButton type="button" onClick={onClose}>
+            Close
+          </SecondaryTextButton>
+        </header>
+        <div className="prospect-notes-list">
+          {notes.length ? (
+            notes.map((note, index) => (
+              <article
+                key={note?.id || `${note?.created_at || "note"}-${index}`}
+              >
+                <p>{typeof note === "string" ? note : note?.text}</p>
+                {note?.created_at && (
+                  <time dateTime={note.created_at}>
+                    {new Date(note.created_at).toLocaleString()}
+                  </time>
+                )}
+              </article>
+            ))
+          ) : (
+            <p className="prospect-notes-empty">
+              No notes yet. Add the first note below.
+            </p>
+          )}
+        </div>
+        <form className="prospect-note-form" onSubmit={onAdd}>
+          <label>
+            Add a note
+            <textarea
+              value={draft}
+              onChange={(event) => onDraftChange(event.target.value)}
+              maxLength="5000"
+              rows="5"
+              placeholder="Write a note about this prospect…"
+            />
+          </label>
+          <PrimaryTextButton type="submit" disabled={saving || !draft.trim()}>
+            {saving ? "Saving…" : "Add note"}
+          </PrimaryTextButton>
+          {status && <p role="status">{status}</p>}
+        </form>
+      </aside>
+    </>
+  );
 }
 function IntakeLeadsPanel({ whatsappTemplate }) {
-    const [leads, setLeads] = useState([]); const [selectedId, setSelectedId] = useState(""); const [page, setPage] = useState(1); const [total, setTotal] = useState(0); const [query, setQuery] = useState(""); const [message, setMessage] = useState("Loading intake leads…"); const pageSize = 25;
-    useEffect(() => {
-        const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize), q: query });
-        fetch(`/__directory-admin/intake-leads?${params}`, { headers: { Accept: "application/json" }, cache: "no-store" }).then(async (response) => { const body = await response.json(); if (!response.ok) throw new Error(body.error || "Could not load intake leads."); return body; }).then((body) => { setLeads(body.leads); setTotal(body.total); setPage(body.page); setSelectedId((current) => body.leads.some((lead) => lead.id === current) ? current : body.leads[0]?.id || ""); setMessage(body.leads.length ? `${body.leads.length} lead(s) loaded.` : "No intake leads yet."); }).catch((error) => setMessage(error.message || "Could not load intake leads."));
-    }, [page, query]);
-    const selected = leads.find((lead) => lead.id === selectedId);
-    const payload = selected?.form_payload && typeof selected.form_payload === "object" && !Array.isArray(selected.form_payload) ? selected.form_payload : {};
-    const leadPhone = value(payload, ["whatsapp", "whatsapp_number", "phone", "phone_number", "mobile", "mobile_phone"]);
-    const leadWhatsappHref = whatsappHref(leadPhone, applyWhatsappTemplate(whatsappTemplate, leadLabel(selected)));
-    return <><header className="crm-header"><h1>Leads</h1></header><p className="crm-load-state" role="status">{message}</p><section className="crm-workspace leads-workspace"><aside><div className="prospect-filters"><label>Search leads<input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Form link or platform" /></label></div><div className="crm-practice-list">{leads.map((lead) => <button type="button" key={lead.id} className={lead.id === selected?.id ? "active" : ""} onClick={() => setSelectedId(lead.id)}><strong>{leadLabel(lead)}</strong><span>{lead.platform} · {new Date(lead.received_at).toLocaleDateString()}</span><em>{lead.form_url}</em></button>)}</div><div className="prospect-pagination"><span>{total ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} of ${total}` : "No leads"}</span><div><SecondaryTextButton type="button" disabled={page === 1} onClick={() => setPage((current) => current - 1)}>Previous</SecondaryTextButton><SecondaryTextButton type="button" disabled={page * pageSize >= total} onClick={() => setPage((current) => current + 1)}>Next</SecondaryTextButton></div></div></aside><section className="crm-detail lead-detail">{selected ? <><h2>{leadLabel(selected)}</h2><div className="crm-detail-actions">{leadWhatsappHref && <PrimaryTextButton href={leadWhatsappHref} target="_blank" rel="noreferrer">Open WhatsApp chat</PrimaryTextButton>}<SecondaryTextButton href={selected.form_url} target="_blank" rel="noreferrer">Open submitted form</SecondaryTextButton></div><dl className="crm-detail-grid"><div className="crm-detail-field"><dt>Platform</dt><dd>{selected.platform}</dd></div><div className="crm-detail-field"><dt>Received</dt><dd>{new Date(selected.received_at).toLocaleString()}</dd></div></dl><section className="lead-payload"><h3>Form submission</h3><dl>{Object.entries(payload).length ? Object.entries(payload).map(([key, entry]) => <div className="crm-detail-field" key={key}><dt>{labelForKey(key)}</dt><dd className={typeof entry === "object" && entry !== null ? "lead-json-value" : ""}>{leadValue(entry)}</dd></div>) : <p>No form fields were provided.</p>}</dl></section></> : <p>No lead selected.</p>}</section></section></>;
+  const [leads, setLeads] = useState([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [query, setQuery] = useState("");
+  const [message, setMessage] = useState("Loading intake leads…");
+  const pageSize = 25;
+  useEffect(() => {
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+      q: query,
+    });
+    fetch(`/__directory-admin/intake-leads?${params}`, {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok)
+          throw new Error(body.error || "Could not load intake leads.");
+        return body;
+      })
+      .then((body) => {
+        setLeads(body.leads);
+        setTotal(body.total);
+        setPage(body.page);
+        setSelectedId((current) =>
+          body.leads.some((lead) => lead.id === current)
+            ? current
+            : body.leads[0]?.id || "",
+        );
+        setMessage(
+          body.leads.length
+            ? `${body.leads.length} lead(s) loaded.`
+            : "No intake leads yet.",
+        );
+      })
+      .catch((error) =>
+        setMessage(error.message || "Could not load intake leads."),
+      );
+  }, [page, query]);
+  const selected = leads.find((lead) => lead.id === selectedId);
+  const payload =
+    selected?.form_payload &&
+    typeof selected.form_payload === "object" &&
+    !Array.isArray(selected.form_payload)
+      ? selected.form_payload
+      : {};
+  const leadPhone = value(payload, [
+    "whatsapp",
+    "whatsapp_number",
+    "phone",
+    "phone_number",
+    "mobile",
+    "mobile_phone",
+  ]);
+  const leadWhatsappHref = whatsappHref(
+    leadPhone,
+    applyWhatsappTemplate(whatsappTemplate, leadLabel(selected)),
+  );
+  async function importLeads(records) {
+    const response = await fetch("/__directory-admin/intake-leads/import", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({ records }),
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || "Could not import leads.");
+    setPage(1);
+    setQuery("");
+    setMessage(`${body.imported} lead(s) imported.`);
+    return { ok: true, message: `${body.imported} lead(s) imported.` };
+  }
+  return (
+    <>
+      <header className="crm-header">
+        <h1>Leads</h1>
+        <ImportRecordsPanel
+          kind="leads"
+          fields={leadImportFields}
+          onImport={importLeads}
+        />
+      </header>
+      <p className="crm-load-state" role="status">
+        {message}
+      </p>
+      <section className="crm-workspace leads-workspace">
+        <aside>
+          <div className="prospect-filters">
+            <label>
+              Search leads
+              <input
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setPage(1);
+                }}
+                placeholder="Form link or platform"
+              />
+            </label>
+          </div>
+          <div className="crm-practice-list">
+            {leads.map((lead) => (
+              <button
+                type="button"
+                key={lead.id}
+                className={lead.id === selected?.id ? "active" : ""}
+                onClick={() => setSelectedId(lead.id)}
+              >
+                <strong>{leadLabel(lead)}</strong>
+                <span>
+                  {lead.platform} ·{" "}
+                  {new Date(lead.received_at).toLocaleDateString()}
+                </span>
+                <em>{lead.form_url}</em>
+              </button>
+            ))}
+          </div>
+          <div className="prospect-pagination">
+            <span>
+              {total
+                ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} of ${total}`
+                : "No leads"}
+            </span>
+            <div>
+              <SecondaryTextButton
+                type="button"
+                disabled={page === 1}
+                onClick={() => setPage((current) => current - 1)}
+              >
+                Previous
+              </SecondaryTextButton>
+              <SecondaryTextButton
+                type="button"
+                disabled={page * pageSize >= total}
+                onClick={() => setPage((current) => current + 1)}
+              >
+                Next
+              </SecondaryTextButton>
+            </div>
+          </div>
+        </aside>
+        <section className="crm-detail lead-detail">
+          {selected ? (
+            <>
+              <h2>{leadLabel(selected)}</h2>
+              <div className="crm-detail-actions">
+                {leadWhatsappHref && (
+                  <PrimaryTextButton
+                    href={leadWhatsappHref}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open WhatsApp chat
+                  </PrimaryTextButton>
+                )}
+                <SecondaryTextButton
+                  href={selected.form_url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open submitted form
+                </SecondaryTextButton>
+              </div>
+              <dl className="crm-detail-grid">
+                <div className="crm-detail-field">
+                  <dt>Platform</dt>
+                  <dd>{selected.platform}</dd>
+                </div>
+                <div className="crm-detail-field">
+                  <dt>Received</dt>
+                  <dd>{new Date(selected.received_at).toLocaleString()}</dd>
+                </div>
+              </dl>
+              <section className="lead-payload">
+                <h3>Form submission</h3>
+                <dl>
+                  {Object.entries(payload).length ? (
+                    Object.entries(payload).map(([key, entry]) => (
+                      <div className="crm-detail-field" key={key}>
+                        <dt>{labelForKey(key)}</dt>
+                        <dd
+                          className={
+                            typeof entry === "object" && entry !== null
+                              ? "lead-json-value"
+                              : ""
+                          }
+                        >
+                          {leadValue(entry)}
+                        </dd>
+                      </div>
+                    ))
+                  ) : (
+                    <p>No form fields were provided.</p>
+                  )}
+                </dl>
+              </section>
+            </>
+          ) : (
+            <p>No lead selected.</p>
+          )}
+        </section>
+      </section>
+    </>
+  );
 }
 function ScrapePanel() {
-    const [country, setCountry] = useState("Morocco");
-    const [city, setCity] = useState("");
-    const [keywordInput, setKeywordInput] = useState("");
-    const [keywords, setKeywords] = useState([]);
-    const [suggestedKeywords, setSuggestedKeywords] = useState([]);
-    const [keywordPickerOpen, setKeywordPickerOpen] = useState(false);
-    const [maxPlaces, setMaxPlaces] = useState("1000");
-    const [submitting, setSubmitting] = useState(false);
-    const [status, setStatus] = useState("");
-    const [watchRequestId, setWatchRequestId] = useState("");
-    const [newProspects, setNewProspects] = useState([]);
-    const [scrapeHistory, setScrapeHistory] = useState([]);
-    const [scrapeHistoryState, setScrapeHistoryState] = useState("");
-    const addKeywords = (input) => {
-        const next = input.split(",").map((item) => item.trim()).filter(Boolean);
-        if (next.length)
-            setKeywords((current) => [...new Set([...current, ...next])]);
-        setKeywordInput("");
+  const [country, setCountry] = useState("Morocco");
+  const [city, setCity] = useState("");
+  const [keywordInput, setKeywordInput] = useState("");
+  const [keywords, setKeywords] = useState([]);
+  const [suggestedKeywords, setSuggestedKeywords] = useState([]);
+  const [keywordPickerOpen, setKeywordPickerOpen] = useState(false);
+  const [maxPlaces, setMaxPlaces] = useState("1000");
+  const [submitting, setSubmitting] = useState(false);
+  const [status, setStatus] = useState("");
+  const [watchRequestId, setWatchRequestId] = useState("");
+  const [newProspects, setNewProspects] = useState([]);
+  const [scrapeHistory, setScrapeHistory] = useState([]);
+  const [scrapeHistoryState, setScrapeHistoryState] = useState("");
+  const addKeywords = (input) => {
+    const next = input
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (next.length)
+      setKeywords((current) => [...new Set([...current, ...next])]);
+    setKeywordInput("");
+  };
+  const cities = scrapeLocations[country] || [];
+  useEffect(() => {
+    fetch("/__directory-admin/scrape-keywords", {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error);
+        return body.keywords;
+      })
+      .then((keywords) =>
+        setSuggestedKeywords(Array.isArray(keywords) ? keywords : []),
+      )
+      .catch(() => {});
+  }, []);
+  const loadScrapeHistory = () =>
+    fetch("/__directory-admin/scrapes/history", {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error);
+        return body.requests;
+      })
+      .then((requests) => {
+        setScrapeHistory(Array.isArray(requests) ? requests : []);
+        setScrapeHistoryState("");
+      })
+      .catch((error) =>
+        setScrapeHistoryState(
+          error.message || "Could not load scrape history.",
+        ),
+      );
+  useEffect(() => {
+    loadScrapeHistory();
+  }, []);
+  const pendingKeywords = keywordInput
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const nextKeywords = [...new Set([...keywords, ...pendingKeywords])];
+  const parsedMaxPlaces = Number(maxPlaces);
+  const matchingSuggestions = suggestedKeywords.filter((item) => {
+    const keyword = item.keyword || item.specialty || "";
+    return (
+      keyword
+        .toLocaleLowerCase()
+        .includes(keywordInput.trim().toLocaleLowerCase()) &&
+      !keywords.includes(keyword)
+    );
+  });
+  const chooseSuggestedKeyword = (keyword) => {
+    setKeywords((current) => [...new Set([...current, keyword])]);
+    setKeywordInput("");
+    setKeywordPickerOpen(true);
+  };
+  const canSubmit = Boolean(
+    country &&
+    city &&
+    nextKeywords.length &&
+    nextKeywords.length <= 20 &&
+    Number.isInteger(parsedMaxPlaces) &&
+    parsedMaxPlaces >= 1 &&
+    parsedMaxPlaces <= 1000,
+  );
+  useEffect(() => {
+    if (!watchRequestId) return undefined;
+    let active = true;
+    let timer;
+    let attempts = 0;
+    const poll = async () => {
+      try {
+        const response = await fetch(
+          `/__directory-admin/scrapes/latest?requestId=${encodeURIComponent(watchRequestId)}`,
+          { headers: { Accept: "application/json" }, cache: "no-store" },
+        );
+        const body = await response.json();
+        if (!response.ok)
+          throw new Error(body.error || "Could not check scrape results.");
+        if (!active) return;
+        setNewProspects(body.prospects || []);
+        if (body.prospects?.length)
+          setStatus(
+            `${body.prospects.length} new prospect(s) found. This list refreshes while the scrape continues.`,
+          );
+      } catch (error) {
+        if (active)
+          setStatus(error.message || "Could not check scrape results.");
+      }
+      attempts += 1;
+      if (active && attempts < 90) timer = window.setTimeout(poll, 10_000);
+      else if (active)
+        setStatus("Stopped checking for new prospects after 15 minutes.");
     };
-    const cities = scrapeLocations[country] || [];
-    useEffect(() => { fetch("/__directory-admin/scrape-keywords", { headers: { Accept: "application/json" }, cache: "no-store" }).then(async (response) => { const body = await response.json(); if (!response.ok) throw new Error(body.error); return body.keywords; }).then((keywords) => setSuggestedKeywords(Array.isArray(keywords) ? keywords : [])).catch(() => {}); }, []);
-    const loadScrapeHistory = () => fetch("/__directory-admin/scrapes/history", { headers: { Accept: "application/json" }, cache: "no-store" }).then(async (response) => { const body = await response.json(); if (!response.ok) throw new Error(body.error); return body.requests; }).then((requests) => { setScrapeHistory(Array.isArray(requests) ? requests : []); setScrapeHistoryState(""); }).catch((error) => setScrapeHistoryState(error.message || "Could not load scrape history."));
-    useEffect(() => { loadScrapeHistory(); }, []);
-    const pendingKeywords = keywordInput.split(",").map((item) => item.trim()).filter(Boolean);
-    const nextKeywords = [...new Set([...keywords, ...pendingKeywords])];
-    const parsedMaxPlaces = Number(maxPlaces);
-    const matchingSuggestions = suggestedKeywords.filter((item) => { const keyword = item.keyword || item.specialty || ""; return keyword.toLocaleLowerCase().includes(keywordInput.trim().toLocaleLowerCase()) && !keywords.includes(keyword); });
-    const chooseSuggestedKeyword = (keyword) => { setKeywords((current) => [...new Set([...current, keyword])]); setKeywordInput(""); setKeywordPickerOpen(true); };
-    const canSubmit = Boolean(country && city && nextKeywords.length && nextKeywords.length <= 20 && Number.isInteger(parsedMaxPlaces) && parsedMaxPlaces >= 1 && parsedMaxPlaces <= 1000);
-    useEffect(() => {
-        if (!watchRequestId)
-            return undefined;
-        let active = true; let timer; let attempts = 0;
-        const poll = async () => {
-            try {
-                const response = await fetch(`/__directory-admin/scrapes/latest?requestId=${encodeURIComponent(watchRequestId)}`, { headers: { Accept: "application/json" }, cache: "no-store" });
-                const body = await response.json();
-                if (!response.ok)
-                    throw new Error(body.error || "Could not check scrape results.");
-                if (!active)
-                    return;
-                setNewProspects(body.prospects || []);
-                if (body.prospects?.length)
-                    setStatus(`${body.prospects.length} new prospect(s) found. This list refreshes while the scrape continues.`);
-            }
-            catch (error) {
-                if (active)
-                    setStatus(error.message || "Could not check scrape results.");
-            }
-            attempts += 1;
-            if (active && attempts < 90)
-                timer = window.setTimeout(poll, 10_000);
-            else if (active)
-                setStatus("Stopped checking for new prospects after 15 minutes.");
-        };
-        poll();
-        return () => { active = false; window.clearTimeout(timer); };
-    }, [watchRequestId]);
-    async function submit(event) {
-        event.preventDefault();
-        if (!canSubmit)
-            return setStatus("Choose a country, city, 1–20 keywords, and a maximum from 1 to 1,000 places.");
-        setKeywords(nextKeywords); setKeywordInput(""); setStatus("");
-        setSubmitting(true);
-        try {
-            const response = await fetch("/__directory-admin/scrapes/create", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ country, city, keywords: nextKeywords, max_places: parsedMaxPlaces }) });
-            const body = await response.json();
-            if (!response.ok)
-                throw new Error(body.error || "Could not start the scrape.");
-            setNewProspects([]);
-            setWatchRequestId(body.requestId || "");
-            setStatus(body.result?.message || "Scrape accepted. Watching for new prospects now…");
-            loadScrapeHistory();
-        }
-        catch (error) {
-            setStatus(error.message || "Could not start the scrape.");
-        }
-        finally {
-            setSubmitting(false);
-        }
+    poll();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [watchRequestId]);
+  async function submit(event) {
+    event.preventDefault();
+    if (!canSubmit)
+      return setStatus(
+        "Choose a country, city, 1–20 keywords, and a maximum from 1 to 1,000 places.",
+      );
+    setKeywords(nextKeywords);
+    setKeywordInput("");
+    setStatus("");
+    setSubmitting(true);
+    try {
+      const response = await fetch("/__directory-admin/scrapes/create", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          country,
+          city,
+          keywords: nextKeywords,
+          max_places: parsedMaxPlaces,
+        }),
+      });
+      const body = await response.json();
+      if (!response.ok)
+        throw new Error(body.error || "Could not start the scrape.");
+      setNewProspects([]);
+      setWatchRequestId(body.requestId || "");
+      setStatus(
+        body.result?.message ||
+          "Scrape accepted. Watching for new prospects now…",
+      );
+      loadScrapeHistory();
+    } catch (error) {
+      setStatus(error.message || "Could not start the scrape.");
+    } finally {
+      setSubmitting(false);
     }
-    return <section className="workspace-panel scrape-panel"><span className="crm-kicker">DATA COLLECTION</span><h1>Scrapes</h1><p>Prepare a location-based scrape request. Your active workspace and profile IDs are attached securely by the server.</p><form className="scrape-form" onSubmit={submit}><label>Country<select value={country} onChange={(event) => { setCountry(event.target.value); setCity(""); }}>{scrapeCountries.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label>City<select value={city} onChange={(event) => setCity(event.target.value)} required><option value="">Select a city</option>{cities.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label>Maximum places<input type="number" min="1" max="1000" step="1" inputMode="numeric" value={maxPlaces} onChange={(event) => setMaxPlaces(event.target.value)} required/><small>1 to 1,000 places per scrape.</small></label><label>Keywords<span className="scrape-tags">{keywords.map((item) => <span className="scrape-tag" key={item}><span>{item}</span><button className="scrape-tag-remove" type="button" aria-label={`Remove ${item}`} onClick={() => setKeywords((current) => current.filter((keyword) => keyword !== item))}>×</button></span>)}<input value={keywordInput} onChange={(event) => { setKeywordInput(event.target.value); setKeywordPickerOpen(true); }} onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === ",") {
-                event.preventDefault();
+  }
+  return (
+    <section className="workspace-panel scrape-panel">
+      <span className="crm-kicker">DATA COLLECTION</span>
+      <h1>Scrapes</h1>
+      <p>
+        Prepare a location-based scrape request. Your active workspace and
+        profile IDs are attached securely by the server.
+      </p>
+      <form className="scrape-form" onSubmit={submit}>
+        <label>
+          Country
+          <select
+            value={country}
+            onChange={(event) => {
+              setCountry(event.target.value);
+              setCity("");
+            }}
+          >
+            {scrapeCountries.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          City
+          <select
+            value={city}
+            onChange={(event) => setCity(event.target.value)}
+            required
+          >
+            <option value="">Select a city</option>
+            {cities.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Maximum places
+          <input
+            type="number"
+            min="1"
+            max="1000"
+            step="1"
+            inputMode="numeric"
+            value={maxPlaces}
+            onChange={(event) => setMaxPlaces(event.target.value)}
+            required
+          />
+          <small>1 to 1,000 places per scrape.</small>
+        </label>
+        <label>
+          Keywords
+          <span className="scrape-tags">
+            {keywords.map((item) => (
+              <span className="scrape-tag" key={item}>
+                <span>{item}</span>
+                <button
+                  className="scrape-tag-remove"
+                  type="button"
+                  aria-label={`Remove ${item}`}
+                  onClick={() =>
+                    setKeywords((current) =>
+                      current.filter((keyword) => keyword !== item),
+                    )
+                  }
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            <input
+              value={keywordInput}
+              onChange={(event) => {
+                setKeywordInput(event.target.value);
+                setKeywordPickerOpen(true);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === ",") {
+                  event.preventDefault();
+                  addKeywords(keywordInput);
+                }
+              }}
+              onFocus={() => setKeywordPickerOpen(true)}
+              onClick={() => setKeywordPickerOpen(true)}
+              onBlur={() => {
                 addKeywords(keywordInput);
-            }
-        }} onFocus={() => setKeywordPickerOpen(true)} onClick={() => setKeywordPickerOpen(true)} onBlur={() => { addKeywords(keywordInput); setKeywordPickerOpen(false); }} placeholder="Choose a saved keyword or type one"/></span>{keywordPickerOpen && matchingSuggestions.length > 0 && <div className="scrape-keyword-picker" role="listbox">{matchingSuggestions.map((item) => { const keyword = item.keyword || item.specialty; const description = item.description || item.definition || ""; return <button type="button" key={keyword} className="scrape-keyword-option" title={description} onMouseDown={(event) => { event.preventDefault(); chooseSuggestedKeyword(keyword); }} onClick={(event) => { if (event.detail === 0) chooseSuggestedKeyword(keyword); }}>{keyword}</button>; })}</div>}<small>Choose a saved suggestion, or press Enter/comma for a manual keyword.</small></label><input type="hidden" name="keywords" value={keywords.join(",")}/><PrimaryTextButton type="submit" disabled={submitting || !canSubmit}>{submitting ? "Starting scrape…" : "Start a scrape"}</PrimaryTextButton>{status && <p className="scrape-status" role="status">{status}</p>}{newProspects.length > 0 && <div className="scrape-results" aria-live="polite">{newProspects.map((prospect) => <article key={prospect.id}><strong>{prospect.title || "Unnamed prospect"}</strong><span>{[prospect.categoryName, prospect.city].filter(Boolean).join(" · ")}</span></article>)}</div>}</form><section className="scrape-history" aria-labelledby="scrape-history-title"><div className="scrape-history-heading"><div><span className="crm-kicker">YOUR ACTIVITY</span><h2 id="scrape-history-title">Scrape history</h2></div><SecondaryTextButton type="button" onClick={loadScrapeHistory}>Refresh</SecondaryTextButton></div>{scrapeHistoryState ? <p className="scrape-history-state" role="status">{scrapeHistoryState}</p> : scrapeHistory.length ? <div className="scrape-history-list">{scrapeHistory.map((request) => <article key={request.id}><div><strong>{request.city}, {request.country}</strong><span>{Array.isArray(request.keywords) ? request.keywords.join(" · ") : "No keywords recorded"}</span></div><div><em>{request.status}</em><small>{request.max_places || 1000} places · {new Date(request.created_at).toLocaleString()}</small></div></article>)}</div> : <p className="scrape-history-state">No scrapes have been launched by you in this workspace yet.</p>}</section></section>;
+                setKeywordPickerOpen(false);
+              }}
+              placeholder="Choose a saved keyword or type one"
+            />
+          </span>
+          {keywordPickerOpen && matchingSuggestions.length > 0 && (
+            <div className="scrape-keyword-picker" role="listbox">
+              {matchingSuggestions.map((item) => {
+                const keyword = item.keyword || item.specialty;
+                const description = item.description || item.definition || "";
+                return (
+                  <button
+                    type="button"
+                    key={keyword}
+                    className="scrape-keyword-option"
+                    title={description}
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                      chooseSuggestedKeyword(keyword);
+                    }}
+                    onClick={(event) => {
+                      if (event.detail === 0) chooseSuggestedKeyword(keyword);
+                    }}
+                  >
+                    {keyword}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <small>
+            Choose a saved suggestion, or press Enter/comma for a manual
+            keyword.
+          </small>
+        </label>
+        <input type="hidden" name="keywords" value={keywords.join(",")} />
+        <PrimaryTextButton type="submit" disabled={submitting || !canSubmit}>
+          {submitting ? "Starting scrape…" : "Start a scrape"}
+        </PrimaryTextButton>
+        {status && (
+          <p className="scrape-status" role="status">
+            {status}
+          </p>
+        )}
+        {newProspects.length > 0 && (
+          <div className="scrape-results" aria-live="polite">
+            {newProspects.map((prospect) => (
+              <article key={prospect.id}>
+                <strong>{prospect.title || "Unnamed prospect"}</strong>
+                <span>
+                  {[prospect.categoryName, prospect.city]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </article>
+            ))}
+          </div>
+        )}
+      </form>
+      <section
+        className="scrape-history"
+        aria-labelledby="scrape-history-title"
+      >
+        <div className="scrape-history-heading">
+          <div>
+            <span className="crm-kicker">YOUR ACTIVITY</span>
+            <h2 id="scrape-history-title">Scrape history</h2>
+          </div>
+          <SecondaryTextButton type="button" onClick={loadScrapeHistory}>
+            Refresh
+          </SecondaryTextButton>
+        </div>
+        {scrapeHistoryState ? (
+          <p className="scrape-history-state" role="status">
+            {scrapeHistoryState}
+          </p>
+        ) : scrapeHistory.length ? (
+          <div className="scrape-history-list">
+            {scrapeHistory.map((request) => (
+              <article key={request.id}>
+                <div>
+                  <strong>
+                    {request.city}, {request.country}
+                  </strong>
+                  <span>
+                    {Array.isArray(request.keywords)
+                      ? request.keywords.join(" · ")
+                      : "No keywords recorded"}
+                  </span>
+                </div>
+                <div>
+                  <em>{request.status}</em>
+                  <small>
+                    {request.max_places || 1000} places ·{" "}
+                    {new Date(request.created_at).toLocaleString()}
+                  </small>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p className="scrape-history-state">
+            No scrapes have been launched by you in this workspace yet.
+          </p>
+        )}
+      </section>
+    </section>
+  );
 }
 function Panel({ section, practices, whatsappTemplate }) {
-    if (section === "leads")
-        return <IntakeLeadsPanel whatsappTemplate={whatsappTemplate} />;
-    if (section === "clients")
-        return <section className="workspace-panel"><span className="crm-kicker">CUSTOMER RELATIONSHIP</span><h1>Clients</h1><p>{practices.filter((item) => item.status === "Client").length} converted client(s).</p></section>;
-    if (section === "scrapes")
-        return <ScrapePanel />;
-    return <TemplatePanel section={section}/>;
+  if (section === "leads")
+    return <IntakeLeadsPanel whatsappTemplate={whatsappTemplate} />;
+  if (section === "clients")
+    return (
+      <section className="workspace-panel">
+        <span className="crm-kicker">CUSTOMER RELATIONSHIP</span>
+        <h1>Clients</h1>
+        <p>
+          {practices.filter((item) => item.status === "Client").length}{" "}
+          converted client(s).
+        </p>
+      </section>
+    );
+  if (section === "scrapes") return <ScrapePanel />;
+  return <TemplatePanel section={section} />;
 }
 export default function Workspace({ user, onSignOut }) {
-    const stagesKey = `scrapingma-stages-${user.id}`;
-    const [stages, setStages] = useState(() => readStages(stagesKey));
-    const [items, setItems] = useState([]);
-    const [page, setPage] = useState(1);
-    const [total, setTotal] = useState(0);
-    const pageSize = 25;
-    const [selectedId, setSelectedId] = useState("");
-    const [query, setQuery] = useState("");
-    const [statusFilter, setStatusFilter] = useState("");
-    const [section, setSection] = useState(() => sectionForPath(window.location.pathname));
-    const [collapsed, setCollapsed] = useState(false);
-    const [settingsDirty, setSettingsDirty] = useState(false);
-    const [message, setMessage] = useState("");
-    const [loadingPlaces, setLoadingPlaces] = useState(true);
-    const [avatar, setAvatar] = useState("");
-    const [whatsappTemplate, setWhatsappTemplate] = useState("Hello {{name}},");
-    const [notesOpen, setNotesOpen] = useState(false);
-    const [noteDraft, setNoteDraft] = useState("");
-    const [noteState, setNoteState] = useState("");
-    const [savingNote, setSavingNote] = useState(false);
-    useEffect(() => { const onSettingsDirtyChange = (event) => setSettingsDirty(Boolean(event.detail)); window.addEventListener("settings-dirty-change", onSettingsDirtyChange); return () => window.removeEventListener("settings-dirty-change", onSettingsDirtyChange); }, []);
-    useEffect(() => { const onPopState = () => { const nextSection = sectionForPath(window.location.pathname); if (section === "settings" && settingsDirty && nextSection !== "settings") { if (!window.confirm("You have unsaved stage changes. Leave Settings without saving them?")) { window.history.pushState(null, "", "/settings"); return; } setSettingsDirty(false); } setSection(nextSection); }; window.addEventListener("popstate", onPopState); return () => window.removeEventListener("popstate", onPopState); }, [section, settingsDirty]);
-    useEffect(() => { if (section !== "settings" || !settingsDirty)
-        return; const onBeforeUnload = (event) => { event.preventDefault(); event.returnValue = ""; }; window.addEventListener("beforeunload", onBeforeUnload); return () => window.removeEventListener("beforeunload", onBeforeUnload); }, [section, settingsDirty]);
-    useEffect(() => { fetch("/__directory-admin/stages", { headers: { Accept: "application/json" }, cache: "no-store" }).then(async (response) => { const body = await response.json(); if (!response.ok)
-        throw new Error(body.error); return body.stages; }).then(async (storedStages) => { if (storedStages.length)
-        return storedStages; const idResponse = await fetch("/__directory-admin/stages/ids", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ names: defaultStageNames }) }); const idBody = await idResponse.json(); if (!idResponse.ok)
-        throw new Error(idBody.error); const saveResponse = await fetch("/__directory-admin/stages", { method: "PUT", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ stages: idBody.stages }) }); const saveBody = await saveResponse.json(); if (!saveResponse.ok)
-        throw new Error(saveBody.error); return saveBody.stages; }).then((storedStages) => { setStages(storedStages); localStorage.setItem(stagesKey, JSON.stringify(storedStages)); }).catch((error) => setMessage(error.message || "Could not load prospect stages.")); }, [stagesKey]);
-    useEffect(() => { fetch("/__directory-admin/templates/whatsapp", { headers: { Accept: "application/json" }, cache: "no-store" }).then(async (response) => { const body = await response.json(); if (!response.ok) throw new Error(body.error); return body.template; }).then((template) => { if (template?.content) setWhatsappTemplate(template.content); }).catch(() => { /* A local fallback keeps click-to-chat available. */ }); }, []);
-    useEffect(() => {
-        setLoadingPlaces(true);
-        const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize), q: query });
-        if (statusFilter)
-            params.set("stageId", statusFilter);
-        fetch(`/__directory-admin/places?${params}`, { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" }).then(async (response) => {
-            const body = await response.json();
-            if (!response.ok)
-                throw new Error(body.error);
-            return body;
-        }).then(({ places, total: nextTotal, page: nextPage }) => { setTotal(nextTotal); setPage(nextPage); const next = places.map((place, index) => normalize(place, index, stages)); setItems(next); setSelectedId(next[0]?.id || ""); setMessage(`${next.length} prospect(s) loaded.`); }).catch((error) => setMessage(error.message || "Could not load prospects.")).finally(() => setLoadingPlaces(false));
-    }, [page, query, statusFilter, stages]);
-    const selected = items.find((item) => item.id === selectedId);
-    const matches = useMemo(() => items.filter((item) => `${item.name} ${item.city} ${item.specialty}`.toLowerCase().includes(query.toLowerCase())), [items, query]);
-    const counts = useMemo(() => Object.fromEntries(stages.map((stage) => [stage.id, items.filter((item) => item.stageStates[stage.id] === true).length])), [items, stages]);
-    const phone = selected ? value(selected.raw, ["phone", "phoneUnformatted", "phone_unformatted"]) : "";
-    const prospectWhatsappHref = selected ? whatsappHref(value(selected.raw, ["whatsapp_phone", "whatsapp", "phone", "phoneUnformatted", "phone_unformatted"]), applyWhatsappTemplate(whatsappTemplate, selected.name)) : "";
-    const reviews = selected ? reviewsFor(selected.raw) : [];
-    const detail = selected ? [["Address", value(selected.raw, ["address", "full_address"])], ["Phone", phone ? <a href={phoneHref(phone)} aria-label={`Call ${formatPhone(phone)}`}>{formatPhone(phone)}</a> : ""], ["Email", value(selected.raw, ["email"])], ["WhatsApp", value(selected.raw, ["whatsapp_phone", "whatsapp"])], ["Website", value(selected.raw, ["website"])], ["Google rating", value(selected.raw, ["google_rating", "totalScore", "rating"])], ["Review count", value(selected.raw, ["reviewsCount", "reviews_count", "review_count"])], ["Hours", value(selected.raw, ["hours"])], ["Services", value(selected.raw, ["services"])], ["Languages", value(selected.raw, ["languages"])], ["Last verified", value(selected.raw, ["last_verified", "scrapedAt"])], ["Reviews", reviews.length ? <div className="crm-review-list">{reviews.map((review, index) => <article key={`${value(review, ["id", "reviewId"], "review")}-${index}`}><header><strong>{value(review, ["name", "reviewer", "author"], "Anonymous")}</strong>{value(review, ["rating", "stars", "score"]) && <span>{value(review, ["rating", "stars", "score"])}/5</span>}</header>{value(review, ["text", "review", "comment", "snippet"]) && <p>{value(review, ["text", "review", "comment", "snippet"])}</p>}{value(review, ["date", "publishedAt", "published_at", "relative_date_description"]) && <small>{value(review, ["date", "publishedAt", "published_at", "relative_date_description"])}</small>}</article>)}</div> : ""]] : [];
-    function navigate(item, event) {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-            return;
-        event.preventDefault();
-        if (section === "settings" && settingsDirty && item.id !== "settings") {
-            if (!window.confirm("You have unsaved stage changes. Leave Settings without saving them?"))
-                return;
-            setSettingsDirty(false);
+  const stagesKey = `scrapingma-stages-${user.id}`;
+  const [stages, setStages] = useState(() => readStages(stagesKey));
+  const [items, setItems] = useState([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const pageSize = 25;
+  const [selectedId, setSelectedId] = useState("");
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [section, setSection] = useState(() =>
+    sectionForPath(window.location.pathname),
+  );
+  const [collapsed, setCollapsed] = useState(false);
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const [message, setMessage] = useState("");
+  const [loadingPlaces, setLoadingPlaces] = useState(true);
+  const [avatar, setAvatar] = useState("");
+  const [whatsappTemplate, setWhatsappTemplate] = useState("Hello {{name}},");
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [noteState, setNoteState] = useState("");
+  const [savingNote, setSavingNote] = useState(false);
+  useEffect(() => {
+    const onSettingsDirtyChange = (event) =>
+      setSettingsDirty(Boolean(event.detail));
+    window.addEventListener("settings-dirty-change", onSettingsDirtyChange);
+    return () =>
+      window.removeEventListener(
+        "settings-dirty-change",
+        onSettingsDirtyChange,
+      );
+  }, []);
+  useEffect(() => {
+    const onPopState = () => {
+      const nextSection = sectionForPath(window.location.pathname);
+      if (
+        section === "settings" &&
+        settingsDirty &&
+        nextSection !== "settings"
+      ) {
+        if (
+          !window.confirm(
+            "You have unsaved stage changes. Leave Settings without saving them?",
+          )
+        ) {
+          window.history.pushState(null, "", "/settings");
+          return;
         }
-        if (window.location.pathname !== item.path)
-            window.history.pushState(null, "", item.path);
-        setSection(item.id);
-    }
-    useEffect(() => { fetch("/__directory-admin/profile", { headers: { Accept: "application/json" }, cache: "no-store" }).then(async (response) => { const body = await response.json(); if (!response.ok)
-        throw new Error(body.error); return body; }).then((profile) => setAvatar(profile.avatarUrl || "")).catch((error) => setMessage(error.message || "Could not load profile image.")); }, []);
-    async function upload(file) {
-        if (!file || !["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 2 * 1024 * 1024) {
-            setMessage("Upload a PNG, JPEG, or WebP image up to 2 MB.");
-            return;
-        }
-        const form = new FormData(); form.append("avatar", file);
-        try {
-            const response = await fetch("/__directory-admin/profile/avatar", { method: "POST", body: form }); const body = await response.json();
-            if (!response.ok)
-                throw new Error(body.error);
-            setAvatar(body.avatarUrl || "");
-            setMessage("Profile image saved.");
-        }
-        catch (error) {
-            setMessage(error.message || "Could not save profile image.");
-        }
-    }
-    async function saveStages(nextStages) { const next = nextStages.map((stage) => ({ ...stage, name: stage.name.trim() })).filter((stage, index, all) => stage.name && all.findIndex((item) => item.name.toLowerCase() === stage.name.toLowerCase()) === index); if (!next.length)
-        return; const response = await fetch("/__directory-admin/stages", { method: "PUT", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ stages: next }) }); const body = await response.json(); if (!response.ok) {
-        setMessage(body.error || "Could not save stages.");
+        setSettingsDirty(false);
+      }
+      setSection(nextSection);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [section, settingsDirty]);
+  useEffect(() => {
+    if (section !== "settings" || !settingsDirty) return;
+    const onBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [section, settingsDirty]);
+  useEffect(() => {
+    fetch("/__directory-admin/stages", {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error);
+        return body.stages;
+      })
+      .then(async (storedStages) => {
+        if (storedStages.length) return storedStages;
+        const idResponse = await fetch("/__directory-admin/stages/ids", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ names: defaultStageNames }),
+        });
+        const idBody = await idResponse.json();
+        if (!idResponse.ok) throw new Error(idBody.error);
+        const saveResponse = await fetch("/__directory-admin/stages", {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ stages: idBody.stages }),
+        });
+        const saveBody = await saveResponse.json();
+        if (!saveResponse.ok) throw new Error(saveBody.error);
+        return saveBody.stages;
+      })
+      .then((storedStages) => {
+        setStages(storedStages);
+        localStorage.setItem(stagesKey, JSON.stringify(storedStages));
+      })
+      .catch((error) =>
+        setMessage(error.message || "Could not load prospect stages."),
+      );
+  }, [stagesKey]);
+  useEffect(() => {
+    fetch("/__directory-admin/templates/whatsapp", {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error);
+        return body.template;
+      })
+      .then((template) => {
+        if (template?.content) setWhatsappTemplate(template.content);
+      })
+      .catch(() => {
+        /* A local fallback keeps click-to-chat available. */
+      });
+  }, []);
+  useEffect(() => {
+    setLoadingPlaces(true);
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+      q: query,
+    });
+    if (statusFilter) params.set("stageId", statusFilter);
+    fetch(`/__directory-admin/places?${params}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error);
+        return body;
+      })
+      .then(({ places, total: nextTotal, page: nextPage }) => {
+        setTotal(nextTotal);
+        setPage(nextPage);
+        const next = places.map((place, index) =>
+          normalize(place, index, stages),
+        );
+        setItems(next);
+        setSelectedId(next[0]?.id || "");
+        setMessage(`${next.length} prospect(s) loaded.`);
+      })
+      .catch((error) =>
+        setMessage(error.message || "Could not load prospects."),
+      )
+      .finally(() => setLoadingPlaces(false));
+  }, [page, query, statusFilter, stages]);
+  const selected = items.find((item) => item.id === selectedId);
+  const matches = useMemo(
+    () =>
+      items.filter((item) =>
+        `${item.name} ${item.city} ${item.specialty}`
+          .toLowerCase()
+          .includes(query.toLowerCase()),
+      ),
+    [items, query],
+  );
+  const counts = useMemo(
+    () =>
+      Object.fromEntries(
+        stages.map((stage) => [
+          stage.id,
+          items.filter((item) => item.stageStates[stage.id] === true).length,
+        ]),
+      ),
+    [items, stages],
+  );
+  const phone = selected
+    ? value(selected.raw, ["phone", "phoneUnformatted", "phone_unformatted"])
+    : "";
+  const prospectWhatsappHref = selected
+    ? whatsappHref(
+        value(selected.raw, [
+          "whatsapp_phone",
+          "whatsapp",
+          "phone",
+          "phoneUnformatted",
+          "phone_unformatted",
+        ]),
+        applyWhatsappTemplate(whatsappTemplate, selected.name),
+      )
+    : "";
+  const reviews = selected ? reviewsFor(selected.raw) : [];
+  const detail = selected
+    ? [
+        ["Address", value(selected.raw, ["address", "full_address"])],
+        [
+          "Phone",
+          phone ? (
+            <a
+              href={phoneHref(phone)}
+              aria-label={`Call ${formatPhone(phone)}`}
+            >
+              {formatPhone(phone)}
+            </a>
+          ) : (
+            ""
+          ),
+        ],
+        ["Email", value(selected.raw, ["email"])],
+        ["WhatsApp", value(selected.raw, ["whatsapp_phone", "whatsapp"])],
+        ["Website", value(selected.raw, ["website"])],
+        [
+          "Google rating",
+          value(selected.raw, ["google_rating", "totalScore", "rating"]),
+        ],
+        [
+          "Review count",
+          value(selected.raw, [
+            "reviewsCount",
+            "reviews_count",
+            "review_count",
+          ]),
+        ],
+        ["Hours", value(selected.raw, ["hours"])],
+        ["Services", value(selected.raw, ["services"])],
+        ["Languages", value(selected.raw, ["languages"])],
+        ["Last verified", value(selected.raw, ["last_verified", "scrapedAt"])],
+        [
+          "Reviews",
+          reviews.length ? (
+            <div className="crm-review-list">
+              {reviews.map((review, index) => (
+                <article
+                  key={`${value(review, ["id", "reviewId"], "review")}-${index}`}
+                >
+                  <header>
+                    <strong>
+                      {value(
+                        review,
+                        ["name", "reviewer", "author"],
+                        "Anonymous",
+                      )}
+                    </strong>
+                    {value(review, ["rating", "stars", "score"]) && (
+                      <span>
+                        {value(review, ["rating", "stars", "score"])}/5
+                      </span>
+                    )}
+                  </header>
+                  {value(review, ["text", "review", "comment", "snippet"]) && (
+                    <p>
+                      {value(review, ["text", "review", "comment", "snippet"])}
+                    </p>
+                  )}
+                  {value(review, [
+                    "date",
+                    "publishedAt",
+                    "published_at",
+                    "relative_date_description",
+                  ]) && (
+                    <small>
+                      {value(review, [
+                        "date",
+                        "publishedAt",
+                        "published_at",
+                        "relative_date_description",
+                      ])}
+                    </small>
+                  )}
+                </article>
+              ))}
+            </div>
+          ) : (
+            ""
+          ),
+        ],
+      ]
+    : [];
+  function navigate(item, event) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
+    event.preventDefault();
+    if (section === "settings" && settingsDirty && item.id !== "settings") {
+      if (
+        !window.confirm(
+          "You have unsaved stage changes. Leave Settings without saving them?",
+        )
+      )
         return;
-    } setStages(body.stages); localStorage.setItem(stagesKey, JSON.stringify(body.stages)); }
-    async function setStageCompletion(stageId, completed) { if (!selected)
-        return; const response = await fetch("/__directory-admin/prospect-workflows/stage", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ prospectId: selected.id, stageId, completed }) }); const body = await response.json(); if (!response.ok) {
-        setMessage(body.error || "Could not update this stage.");
-        return;
-    } setItems((current) => current.map((item) => item.id === selected.id ? { ...item, stageStates: body.stageStates, status: stages.find((stage) => body.stageStates[stage.id] === true)?.name || "Not started" } : item)); }
-    async function addProspectNote(event) { event.preventDefault(); if (!selected || !noteDraft.trim() || savingNote) return; setSavingNote(true); setNoteState(""); try { const response = await fetch("/__directory-admin/prospect-workflows/notes", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ prospectId: selected.id, note: noteDraft }) }); const body = await response.json(); if (!response.ok) throw new Error(body.error); setItems((current) => current.map((item) => item.id === selected.id ? { ...item, notes: body.notes } : item)); setNoteDraft(""); } catch (error) { setNoteState(error.message || "Could not save the note."); } finally { setSavingNote(false); } }
-    if (section === "prospects" && !loadingPlaces) return <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}`}><aside className="app-sidebar"><div className="sidebar-top"><a className="app-brand" href="/prospects"><img src="/assets/icons/favicon.svg" alt="Scraping.ma"/><span className="app-brand-name">Scraping<span className="app-brand-domain">.ma</span></span></a><button className="sidebar-toggle" type="button" onClick={() => setCollapsed(!collapsed)} aria-label="Toggle sidebar">☰</button></div><nav aria-label="Primary navigation">{navigation.map((item) => <a key={item.id} href={item.path} title={item.label} className={section === item.id ? "active" : ""} onClick={(event) => navigate(item, event)}><span className="nav-icon"><NavigationIcon name={item.icon}/></span><b>{item.label}</b></a>)}</nav><div className="app-user"><button type="button" className="app-avatar" onClick={() => { const settings = navigation.find((item) => item.id === "settings"); navigate(settings, { preventDefault() { }, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false }); }} aria-label="Open settings">{avatar ? <img src={avatar} alt=""/> : "CP"}</button><div><strong>{user.email}</strong><span>Workspace</span></div><button type="button" className="app-signout" onClick={onSignOut}>Sign out</button></div></aside><main className="crm-shell" id="top"><header className="crm-header"><h1>Prospects</h1></header><section className="crm-summary" aria-label="Prospect summary">{stages.map((stage) => <article key={stage.id}><span>{stage.name}</span><strong>{counts[stage.id]}</strong></article>)}</section><p className="crm-load-state" role="status">{message}</p><section className="crm-workspace"><aside><div className="prospect-filters"><label>Search<input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Name, city, or specialty"/></label><label>Status<select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}><option value="">All statuses</option>{stages.map((stage) => <option value={stage.id} key={stage.id}>{stage.name}</option>)}</select></label></div><div className="crm-practice-list">{matches.map((item) => <button type="button" key={item.id} className={item.id === selected?.id ? "active" : ""} onClick={() => setSelectedId(item.id)}><strong>{item.name}</strong><span>{item.city} · {item.specialty}</span><em>{item.status}</em></button>)}</div><div className="prospect-pagination"><span>{total ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} of ${total}` : "No prospects"}</span><div><SecondaryTextButton type="button" disabled={page === 1} onClick={() => setPage((current) => current - 1)}>Previous</SecondaryTextButton><SecondaryTextButton type="button" disabled={page * pageSize >= total} onClick={() => setPage((current) => current + 1)}>Next</SecondaryTextButton></div></div></aside><section className="crm-detail">{selected ? <><span className="crm-kicker">PRACTICE PROFILE</span><h2>{selected.name}</h2><fieldset className="crm-stage-picker"><legend>Move this prospect</legend><div>{stages.map((stage) => <button type="button" className={selected.stageStates[stage.id] === true ? "selected" : ""} key={stage.id} onClick={() => setStageCompletion(stage.id, selected.stageStates[stage.id] !== true)}>{stage.name}</button>)}</div></fieldset><div className="crm-prospect-location"><p>{selected.specialty} · {selected.city}</p>{value(selected.raw, ["google_maps_url", "url_maps", "maps_url"]) && <PrimaryTextButton href={value(selected.raw, ["google_maps_url", "url_maps", "maps_url"])} target="_blank" rel="noreferrer">Open in Maps</PrimaryTextButton>}</div><div className="crm-detail-actions">{prospectWhatsappHref && <PrimaryTextButton href={prospectWhatsappHref} target="_blank" rel="noreferrer">Open WhatsApp chat</PrimaryTextButton>}{webUrl(value(selected.raw, ["website"])) && <SecondaryTextButton href={webUrl(value(selected.raw, ["website"]))} target="_blank" rel="noreferrer">Visit website</SecondaryTextButton>}<SecondaryTextButton type="button" onClick={() => { setNoteDraft(""); setNoteState(""); setNotesOpen(true); }}>Notes{selected.notes.length ? ` (${selected.notes.length})` : ""}</SecondaryTextButton></div><dl className="crm-detail-grid">{detail.filter(([, item]) => item).map(([label, item]) => <div className="crm-detail-field" key={label}><dt>{label}</dt><dd>{item}</dd></div>)}</dl>{value(selected.raw, ["description", "about"]) && <section className="crm-description"><h3>About</h3><p>{value(selected.raw, ["description", "about"])}</p></section>}<ProspectNotesDrawer open={notesOpen} prospect={selected} draft={noteDraft} onDraftChange={setNoteDraft} onAdd={addProspectNote} onClose={() => setNotesOpen(false)} saving={savingNote} status={noteState}/></> : <p>No place selected.</p>}</section></section></main></div>;
-    return <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}`}><aside className="app-sidebar"><div className="sidebar-top"><a className="app-brand" href="/prospects"><img src="/assets/icons/favicon.svg" alt="Scraping.ma"/><span className="app-brand-name">Scraping<span className="app-brand-domain">.ma</span></span></a><button className="sidebar-toggle" type="button" onClick={() => setCollapsed(!collapsed)} aria-label="Toggle sidebar">☰</button></div><nav aria-label="Primary navigation">{navigation.map((item) => <a key={item.id} href={item.path} title={item.label} className={section === item.id ? "active" : ""} onClick={(event) => navigate(item, event)}><span className="nav-icon"><NavigationIcon name={item.icon}/></span><b>{item.label}</b></a>)}</nav><div className="app-user"><button type="button" className="app-avatar" onClick={() => { const settings = navigation.find((item) => item.id === "settings"); navigate(settings, { preventDefault() { }, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false }); }} aria-label="Open settings">{avatar ? <img src={avatar} alt=""/> : "CP"}</button><div><strong>{user.email}</strong><span>Workspace</span></div><button type="button" className="app-signout" onClick={onSignOut}>Sign out</button></div></aside><main className="crm-shell" id="top">{loadingPlaces ? <LoadingIndicator label="Loading places…"/> : section === "settings" ? <SettingsPanel avatar={avatar} onUpload={upload} stages={stages} onSaveStages={saveStages}/> : section !== "prospects" ? <Panel section={section} practices={items} whatsappTemplate={whatsappTemplate}/> : <><header className="crm-header"><h1>Prospects</h1></header><section className="crm-summary" aria-label="Prospect summary">{stages.map((stage) => <article key={stage.id}><span>{stage.name}</span><strong>{counts[stage.id]}</strong></article>)}</section><p className="crm-load-state" role="status">{message}</p><section className="crm-workspace"><aside><div className="prospect-filters"><label>Search<input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Name, city, or specialty"/></label><label>Status<select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}><option value="">All statuses</option>{stages.map((stage) => <option value={stage.id} key={stage.id}>{stage.name}</option>)}</select></label></div><div className="crm-practice-list">{matches.map((item) => <button type="button" key={item.id} className={item.id === selected?.id ? "active" : ""} onClick={() => setSelectedId(item.id)}><strong>{item.name}</strong><span>{item.city} · {item.specialty}</span><em>{item.status}</em></button>)}</div><div className="prospect-pagination"><span>{total ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} of ${total}` : "No prospects"}</span><div><SecondaryTextButton type="button" disabled={page === 1} onClick={() => setPage((current) => current - 1)}>Previous</SecondaryTextButton><SecondaryTextButton type="button" disabled={page * pageSize >= total} onClick={() => setPage((current) => current + 1)}>Next</SecondaryTextButton></div></div></aside><section className="crm-detail">{selected ? <><span className="crm-kicker">PRACTICE PROFILE</span><h2>{selected.name}</h2><p>{selected.specialty} · {selected.city}</p><div className="crm-detail-actions">{value(selected.raw, ["google_maps_url", "url_maps", "maps_url"]) && <PrimaryTextButton href={value(selected.raw, ["google_maps_url", "url_maps", "maps_url"])} target="_blank" rel="noreferrer">Open in Maps</PrimaryTextButton>}{prospectWhatsappHref && <PrimaryTextButton href={prospectWhatsappHref} target="_blank" rel="noreferrer">Open WhatsApp chat</PrimaryTextButton>}{webUrl(value(selected.raw, ["website"])) && <SecondaryTextButton href={webUrl(value(selected.raw, ["website"]))} target="_blank" rel="noreferrer">Visit website</SecondaryTextButton>}</div><dl className="crm-detail-grid">{detail.filter(([, item]) => item).map(([label, item]) => <div className="crm-detail-field" key={label}><dt>{label}</dt><dd>{item}</dd></div>)}</dl><fieldset><legend>Move this prospect</legend><div>{stages.map((stage) => <button type="button" className={selected.stageStates[stage.id] === true ? "selected" : ""} key={stage.id} onClick={() => setStageCompletion(stage.id, selected.stageStates[stage.id] !== true)}>{stage.name}</button>)}</div></fieldset>{value(selected.raw, ["description", "about"]) && <section className="crm-description"><h3>About</h3><p>{value(selected.raw, ["description", "about"])}</p></section>}</> : <p>No place selected.</p>}</section></section></>}</main></div>;
+      setSettingsDirty(false);
+    }
+    if (window.location.pathname !== item.path)
+      window.history.pushState(null, "", item.path);
+    setSection(item.id);
+  }
+  useEffect(() => {
+    fetch("/__directory-admin/profile", {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error);
+        return body;
+      })
+      .then((profile) => setAvatar(profile.avatarUrl || ""))
+      .catch((error) =>
+        setMessage(error.message || "Could not load profile image."),
+      );
+  }, []);
+  async function upload(file) {
+    if (
+      !file ||
+      !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
+      file.size > 2 * 1024 * 1024
+    ) {
+      setMessage("Upload a PNG, JPEG, or WebP image up to 2 MB.");
+      return;
+    }
+    const form = new FormData();
+    form.append("avatar", file);
+    try {
+      const response = await fetch("/__directory-admin/profile/avatar", {
+        method: "POST",
+        body: form,
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error);
+      setAvatar(body.avatarUrl || "");
+      setMessage("Profile image saved.");
+    } catch (error) {
+      setMessage(error.message || "Could not save profile image.");
+    }
+  }
+  async function saveStages(nextStages) {
+    const next = nextStages
+      .map((stage) => ({ ...stage, name: stage.name.trim() }))
+      .filter(
+        (stage, index, all) =>
+          stage.name &&
+          all.findIndex(
+            (item) => item.name.toLowerCase() === stage.name.toLowerCase(),
+          ) === index,
+      );
+    if (!next.length) return;
+    const response = await fetch("/__directory-admin/stages", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({ stages: next }),
+    });
+    const body = await response.json();
+    if (!response.ok) {
+      setMessage(body.error || "Could not save stages.");
+      return;
+    }
+    setStages(body.stages);
+    localStorage.setItem(stagesKey, JSON.stringify(body.stages));
+  }
+  async function setStageCompletion(stageId, completed) {
+    if (!selected) return;
+    const response = await fetch(
+      "/__directory-admin/prospect-workflows/stage",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ prospectId: selected.id, stageId, completed }),
+      },
+    );
+    const body = await response.json();
+    if (!response.ok) {
+      setMessage(body.error || "Could not update this stage.");
+      return;
+    }
+    setItems((current) =>
+      current.map((item) =>
+        item.id === selected.id
+          ? {
+              ...item,
+              stageStates: body.stageStates,
+              status:
+                stages.find((stage) => body.stageStates[stage.id] === true)
+                  ?.name || "Not started",
+            }
+          : item,
+      ),
+    );
+  }
+  async function addProspectNote(event) {
+    event.preventDefault();
+    if (!selected || !noteDraft.trim() || savingNote) return;
+    setSavingNote(true);
+    setNoteState("");
+    try {
+      const response = await fetch(
+        "/__directory-admin/prospect-workflows/notes",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ prospectId: selected.id, note: noteDraft }),
+        },
+      );
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error);
+      setItems((current) =>
+        current.map((item) =>
+          item.id === selected.id ? { ...item, notes: body.notes } : item,
+        ),
+      );
+      setNoteDraft("");
+    } catch (error) {
+      setNoteState(error.message || "Could not save the note.");
+    } finally {
+      setSavingNote(false);
+    }
+  }
+  async function importProspects(records) {
+    const response = await fetch("/__directory-admin/places/import", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({ records }),
+    });
+    const body = await response.json();
+    if (!response.ok)
+      throw new Error(body.error || "Could not import prospects.");
+    setPage(1);
+    setQuery("");
+    setMessage(`${body.imported} prospect(s) imported.`);
+    return { ok: true, message: `${body.imported} prospect(s) imported.` };
+  }
+  if (section === "prospects" && !loadingPlaces)
+    return (
+      <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}`}>
+        <aside className="app-sidebar">
+          <div className="sidebar-top">
+            <a className="app-brand" href="/prospects">
+              <img src="/assets/icons/favicon.svg" alt="Scraping.ma" />
+              <span className="app-brand-name">
+                Scraping<span className="app-brand-domain">.ma</span>
+              </span>
+            </a>
+            <button
+              className="sidebar-toggle"
+              type="button"
+              onClick={() => setCollapsed(!collapsed)}
+              aria-label="Toggle sidebar"
+            >
+              ☰
+            </button>
+          </div>
+          <nav aria-label="Primary navigation">
+            {navigation.map((item) => (
+              <a
+                key={item.id}
+                href={item.path}
+                title={item.label}
+                className={section === item.id ? "active" : ""}
+                onClick={(event) => navigate(item, event)}
+              >
+                <span className="nav-icon">
+                  <NavigationIcon name={item.icon} />
+                </span>
+                <b>{item.label}</b>
+              </a>
+            ))}
+          </nav>
+          <div className="app-user">
+            <button
+              type="button"
+              className="app-avatar"
+              onClick={() => {
+                const settings = navigation.find(
+                  (item) => item.id === "settings",
+                );
+                navigate(settings, {
+                  preventDefault() {},
+                  metaKey: false,
+                  ctrlKey: false,
+                  shiftKey: false,
+                  altKey: false,
+                });
+              }}
+              aria-label="Open settings"
+            >
+              {avatar ? <img src={avatar} alt="" /> : "CP"}
+            </button>
+            <div>
+              <strong>{user.email}</strong>
+              <span>Workspace</span>
+            </div>
+            <button type="button" className="app-signout" onClick={onSignOut}>
+              Sign out
+            </button>
+          </div>
+        </aside>
+        <main className="crm-shell" id="top">
+          <header className="crm-header">
+            <h1>Prospects</h1>
+            <ImportRecordsPanel kind="prospects" fields={prospectImportFields} onImport={importProspects} />
+          </header>
+          <section className="crm-summary" aria-label="Prospect summary">
+            {stages.map((stage) => (
+              <article key={stage.id}>
+                <span>{stage.name}</span>
+                <strong>{counts[stage.id]}</strong>
+              </article>
+            ))}
+          </section>
+          <p className="crm-load-state" role="status">
+            {message}
+          </p>
+          <section className="crm-workspace">
+            <aside>
+              <div className="prospect-filters">
+                <label>
+                  Search
+                  <input
+                    value={query}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      setPage(1);
+                    }}
+                    placeholder="Name, city, or specialty"
+                  />
+                </label>
+                <label>
+                  Status
+                  <select
+                    value={statusFilter}
+                    onChange={(event) => {
+                      setStatusFilter(event.target.value);
+                      setPage(1);
+                    }}
+                  >
+                    <option value="">All statuses</option>
+                    {stages.map((stage) => (
+                      <option value={stage.id} key={stage.id}>
+                        {stage.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="crm-practice-list">
+                {matches.map((item) => (
+                  <button
+                    type="button"
+                    key={item.id}
+                    className={item.id === selected?.id ? "active" : ""}
+                    onClick={() => setSelectedId(item.id)}
+                  >
+                    <strong>{item.name}</strong>
+                    <span>
+                      {item.city} · {item.specialty}
+                    </span>
+                    <em>{item.status}</em>
+                  </button>
+                ))}
+              </div>
+              <div className="prospect-pagination">
+                <span>
+                  {total
+                    ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} of ${total}`
+                    : "No prospects"}
+                </span>
+                <div>
+                  <SecondaryTextButton
+                    type="button"
+                    disabled={page === 1}
+                    onClick={() => setPage((current) => current - 1)}
+                  >
+                    Previous
+                  </SecondaryTextButton>
+                  <SecondaryTextButton
+                    type="button"
+                    disabled={page * pageSize >= total}
+                    onClick={() => setPage((current) => current + 1)}
+                  >
+                    Next
+                  </SecondaryTextButton>
+                </div>
+              </div>
+            </aside>
+            <section className="crm-detail">
+              {selected ? (
+                <>
+                  <span className="crm-kicker">PRACTICE PROFILE</span>
+                  <h2>{selected.name}</h2>
+                  <div className="crm-prospect-location">
+                    <p>
+                      {selected.specialty} · {selected.city}
+                    </p>
+                    {value(selected.raw, [
+                      "google_maps_url",
+                      "url_maps",
+                      "maps_url",
+                    ]) && (
+                      <PrimaryTextButton
+                        href={value(selected.raw, [
+                          "google_maps_url",
+                          "url_maps",
+                          "maps_url",
+                        ])}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Open in Maps
+                      </PrimaryTextButton>
+                    )}
+                  </div>
+                  <div className="crm-detail-actions">
+                    {prospectWhatsappHref && (
+                      <PrimaryTextButton
+                        href={prospectWhatsappHref}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Open WhatsApp chat
+                      </PrimaryTextButton>
+                    )}
+                    {webUrl(value(selected.raw, ["website"])) && (
+                      <SecondaryTextButton
+                        href={webUrl(value(selected.raw, ["website"]))}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Visit website
+                      </SecondaryTextButton>
+                    )}
+                    <SecondaryTextButton
+                      type="button"
+                      onClick={() => {
+                        setNoteDraft("");
+                        setNoteState("");
+                        setNotesOpen(true);
+                      }}
+                    >
+                      Notes
+                      {selected.notes.length
+                        ? ` (${selected.notes.length})`
+                        : ""}
+                    </SecondaryTextButton>
+                  </div>
+                  <dl className="crm-detail-grid">
+                    {detail
+                      .filter(([, item]) => item)
+                      .map(([label, item]) => (
+                        <div className="crm-detail-field" key={label}>
+                          <dt>{label}</dt>
+                          <dd>{item}</dd>
+                        </div>
+                      ))}
+                  </dl>
+                  {value(selected.raw, ["description", "about"]) && (
+                    <section className="crm-description">
+                      <h3>About</h3>
+                      <p>{value(selected.raw, ["description", "about"])}</p>
+                    </section>
+                  )}
+                  <ProspectNotesDrawer
+                    open={notesOpen}
+                    prospect={selected}
+                    draft={noteDraft}
+                    onDraftChange={setNoteDraft}
+                    onAdd={addProspectNote}
+                    onClose={() => setNotesOpen(false)}
+                    saving={savingNote}
+                    status={noteState}
+                  />
+                </>
+              ) : (
+                <p>No place selected.</p>
+              )}
+            </section>
+          </section>
+        </main>
+      </div>
+    );
+  return (
+    <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}`}>
+      <aside className="app-sidebar">
+        <div className="sidebar-top">
+          <a className="app-brand" href="/prospects">
+            <img src="/assets/icons/favicon.svg" alt="Scraping.ma" />
+            <span className="app-brand-name">
+              Scraping<span className="app-brand-domain">.ma</span>
+            </span>
+          </a>
+          <button
+            className="sidebar-toggle"
+            type="button"
+            onClick={() => setCollapsed(!collapsed)}
+            aria-label="Toggle sidebar"
+          >
+            ☰
+          </button>
+        </div>
+        <nav aria-label="Primary navigation">
+          {navigation.map((item) => (
+            <a
+              key={item.id}
+              href={item.path}
+              title={item.label}
+              className={section === item.id ? "active" : ""}
+              onClick={(event) => navigate(item, event)}
+            >
+              <span className="nav-icon">
+                <NavigationIcon name={item.icon} />
+              </span>
+              <b>{item.label}</b>
+            </a>
+          ))}
+        </nav>
+        <div className="app-user">
+          <button
+            type="button"
+            className="app-avatar"
+            onClick={() => {
+              const settings = navigation.find(
+                (item) => item.id === "settings",
+              );
+              navigate(settings, {
+                preventDefault() {},
+                metaKey: false,
+                ctrlKey: false,
+                shiftKey: false,
+                altKey: false,
+              });
+            }}
+            aria-label="Open settings"
+          >
+            {avatar ? <img src={avatar} alt="" /> : "CP"}
+          </button>
+          <div>
+            <strong>{user.email}</strong>
+            <span>Workspace</span>
+          </div>
+          <button type="button" className="app-signout" onClick={onSignOut}>
+            Sign out
+          </button>
+        </div>
+      </aside>
+      <main className="crm-shell" id="top">
+        {loadingPlaces ? (
+          <LoadingIndicator label="Loading places…" />
+        ) : section === "settings" ? (
+          <SettingsPanel
+            avatar={avatar}
+            onUpload={upload}
+            stages={stages}
+            onSaveStages={saveStages}
+          />
+        ) : section !== "prospects" ? (
+          <Panel
+            section={section}
+            practices={items}
+            whatsappTemplate={whatsappTemplate}
+          />
+        ) : (
+          <>
+            <header className="crm-header">
+              <h1>Prospects</h1>
+              <ImportRecordsPanel kind="prospects" fields={prospectImportFields} onImport={importProspects} />
+            </header>
+            <section className="crm-summary" aria-label="Prospect summary">
+              {stages.map((stage) => (
+                <article key={stage.id}>
+                  <span>{stage.name}</span>
+                  <strong>{counts[stage.id]}</strong>
+                </article>
+              ))}
+            </section>
+            <p className="crm-load-state" role="status">
+              {message}
+            </p>
+            <section className="crm-workspace">
+              <aside>
+                <div className="prospect-filters">
+                  <label>
+                    Search
+                    <input
+                      value={query}
+                      onChange={(event) => {
+                        setQuery(event.target.value);
+                        setPage(1);
+                      }}
+                      placeholder="Name, city, or specialty"
+                    />
+                  </label>
+                  <label>
+                    Status
+                    <select
+                      value={statusFilter}
+                      onChange={(event) => {
+                        setStatusFilter(event.target.value);
+                        setPage(1);
+                      }}
+                    >
+                      <option value="">All statuses</option>
+                      {stages.map((stage) => (
+                        <option value={stage.id} key={stage.id}>
+                          {stage.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div className="crm-practice-list">
+                  {matches.map((item) => (
+                    <button
+                      type="button"
+                      key={item.id}
+                      className={item.id === selected?.id ? "active" : ""}
+                      onClick={() => setSelectedId(item.id)}
+                    >
+                      <strong>{item.name}</strong>
+                      <span>
+                        {item.city} · {item.specialty}
+                      </span>
+                      <em>{item.status}</em>
+                    </button>
+                  ))}
+                </div>
+                <div className="prospect-pagination">
+                  <span>
+                    {total
+                      ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} of ${total}`
+                      : "No prospects"}
+                  </span>
+                  <div>
+                    <SecondaryTextButton
+                      type="button"
+                      disabled={page === 1}
+                      onClick={() => setPage((current) => current - 1)}
+                    >
+                      Previous
+                    </SecondaryTextButton>
+                    <SecondaryTextButton
+                      type="button"
+                      disabled={page * pageSize >= total}
+                      onClick={() => setPage((current) => current + 1)}
+                    >
+                      Next
+                    </SecondaryTextButton>
+                  </div>
+                </div>
+              </aside>
+              <section className="crm-detail">
+                {selected ? (
+                  <>
+                    <span className="crm-kicker">PRACTICE PROFILE</span>
+                    <h2>{selected.name}</h2>
+                    <p>
+                      {selected.specialty} · {selected.city}
+                    </p>
+                    <div className="crm-detail-actions">
+                      {value(selected.raw, [
+                        "google_maps_url",
+                        "url_maps",
+                        "maps_url",
+                      ]) && (
+                        <PrimaryTextButton
+                          href={value(selected.raw, [
+                            "google_maps_url",
+                            "url_maps",
+                            "maps_url",
+                          ])}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Open in Maps
+                        </PrimaryTextButton>
+                      )}
+                      {prospectWhatsappHref && (
+                        <PrimaryTextButton
+                          href={prospectWhatsappHref}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Open WhatsApp chat
+                        </PrimaryTextButton>
+                      )}
+                      {webUrl(value(selected.raw, ["website"])) && (
+                        <SecondaryTextButton
+                          href={webUrl(value(selected.raw, ["website"]))}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Visit website
+                        </SecondaryTextButton>
+                      )}
+                    </div>
+                    <dl className="crm-detail-grid">
+                      {detail
+                        .filter(([, item]) => item)
+                        .map(([label, item]) => (
+                          <div className="crm-detail-field" key={label}>
+                            <dt>{label}</dt>
+                            <dd>{item}</dd>
+                          </div>
+                        ))}
+                    </dl>
+                    {value(selected.raw, ["description", "about"]) && (
+                      <section className="crm-description">
+                        <h3>About</h3>
+                        <p>{value(selected.raw, ["description", "about"])}</p>
+                      </section>
+                    )}
+                  </>
+                ) : (
+                  <p>No place selected.</p>
+                )}
+              </section>
+            </section>
+          </>
+        )}
+      </main>
+    </div>
+  );
 }
