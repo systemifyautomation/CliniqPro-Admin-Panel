@@ -520,7 +520,7 @@ function IntakeLeadsPanel({ whatsappTemplate }) {
   );
 }
 function ScrapePanel() {
-  const [country, setCountry] = useState("Morocco");
+  const [country, setCountry] = useState("");
   const [city, setCity] = useState("");
   const [keywordInput, setKeywordInput] = useState("");
   const [keywords, setKeywords] = useState([]);
@@ -585,6 +585,9 @@ function ScrapePanel() {
     .map((item) => item.trim())
     .filter(Boolean);
   const nextKeywords = [...new Set([...keywords, ...pendingKeywords])];
+  const normalizedCountry = country.trim();
+  const normalizedCity = city.trim();
+  const validKeywords = nextKeywords.filter((keyword) => keyword.trim());
   const parsedMaxPlaces = Number(maxPlaces);
   const matchingSuggestions = suggestedKeywords.filter((item) => {
     const keyword = item.keyword || item.specialty || "";
@@ -601,10 +604,10 @@ function ScrapePanel() {
     setKeywordPickerOpen(true);
   };
   const canSubmit = Boolean(
-    country &&
-    city &&
-    nextKeywords.length &&
-    nextKeywords.length <= 20 &&
+    normalizedCountry &&
+    normalizedCity &&
+    validKeywords.length &&
+    validKeywords.length <= 20 &&
     Number.isInteger(parsedMaxPlaces) &&
     parsedMaxPlaces >= 1 &&
     parsedMaxPlaces <= 1000,
@@ -673,6 +676,12 @@ function ScrapePanel() {
         throw new Error(body.error || "Could not start the scrape.");
       setNewProspects([]);
       setWatchRequestId(body.requestId || "");
+      setCountry("");
+      setCity("");
+      setKeywords([]);
+      setKeywordInput("");
+      setKeywordPickerOpen(false);
+      setMaxPlaces("1000");
       setStatus(
         body.result?.message ||
           "Scrape accepted. Watching for new prospects now…",
@@ -702,6 +711,7 @@ function ScrapePanel() {
               setCity("");
             }}
           >
+            <option value="">Select a country</option>
             {scrapeCountries.map((item) => (
               <option key={item} value={item}>
                 {item}
@@ -738,8 +748,8 @@ function ScrapePanel() {
           />
           <small>1 to 1,000 places per scrape.</small>
         </label>
-        <label>
-          Keywords
+        <div className="scrape-keyword-field">
+          <span className="scrape-field-label">Keywords</span>
           <span className="scrape-tags">
             {keywords.map((item) => (
               <span className="scrape-tag" key={item}>
@@ -748,17 +758,20 @@ function ScrapePanel() {
                   className="scrape-tag-remove"
                   type="button"
                   aria-label={`Remove ${item}`}
-                  onClick={() =>
+                  onClick={(event) => {
+                    event.stopPropagation();
                     setKeywords((current) =>
                       current.filter((keyword) => keyword !== item),
-                    )
-                  }
+                    );
+                  }}
                 >
                   ×
                 </button>
               </span>
             ))}
             <input
+              id="scrape-keywords"
+              aria-label="Keywords"
               value={keywordInput}
               onChange={(event) => {
                 setKeywordInput(event.target.value);
@@ -808,7 +821,7 @@ function ScrapePanel() {
             Choose a saved suggestion, or press Enter/comma for a manual
             keyword.
           </small>
-        </label>
+        </div>
         <input type="hidden" name="keywords" value={keywords.join(",")} />
         <PrimaryTextButton type="submit" disabled={submitting || !canSubmit}>
           {submitting ? "Starting scrape…" : "Start a scrape"}
