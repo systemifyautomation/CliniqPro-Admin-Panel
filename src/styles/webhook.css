@@ -393,3 +393,36 @@
 .prospect-notes-backdrop { position: fixed; z-index: 40; inset: 0; border: 0; background: rgba(24, 53, 43, .24); opacity: 0; pointer-events: none; transition: opacity .2s ease; }.prospect-notes-backdrop.is-open { opacity: 1; pointer-events: auto; }.prospect-notes-drawer { position: fixed; z-index: 41; top: 0; right: 0; display: grid; width: min(100%, 460px); height: 100dvh; grid-template-rows: auto minmax(0, 1fr) auto; border-left: 1px solid #dce5e0; background: #fff; box-shadow: -16px 0 38px rgba(24, 53, 43, .14); transform: translateX(100%); transition: transform .24s ease; }.prospect-notes-drawer.is-open { transform: translateX(0); }.prospect-notes-drawer > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 24px; border-bottom: 1px solid #dce5e0; }.prospect-notes-drawer h2 { margin: 6px 0 0; color: #203a30; font: 700 24px/1.2 Georgia, serif; }.prospect-notes-drawer > header .btn { flex: 0 0 auto; }.prospect-notes-list { display: grid; align-content: start; gap: 10px; overflow-y: auto; padding: 20px 24px; }.prospect-notes-list article { padding: 13px; border: 1px solid #dce5e0; border-radius: 8px; background: #fff; }.prospect-notes-list article p { margin: 0; color: #203a30; white-space: pre-wrap; }.prospect-notes-list time { display: block; margin-top: 8px; color: #5d6b64; font-size: 11px; }.prospect-notes-empty { margin: 0; color: #5d6b64; }.prospect-note-form { display: grid; gap: 10px; padding: 18px 24px 24px; border-top: 1px solid #dce5e0; }.prospect-note-form label { display: grid; gap: 7px; margin: 0; color: #29483c; font-size: 12px; font-weight: 800; }.prospect-note-form textarea { min-height: 104px; width: 100%; resize: vertical; border: 1px solid #cfe0d7; border-radius: 8px; padding: 10px 12px; color: #203a30; font: inherit; }.prospect-note-form .btn { justify-self: start; }.prospect-note-form p { margin: 0; color: #b42318; font-size: 12px; }
 @media (max-width: 560px) { .prospect-notes-drawer { width: 100%; }.prospect-notes-drawer > header, .prospect-notes-list, .prospect-note-form { padding-right: 18px; padding-left: 18px; }.prospect-note-form .btn { width: 100%; justify-content: center; } }
 .scrape-keyword-settings { display: grid; gap: 12px; }.scrape-keyword-settings.is-collapsed { max-height: 178px; overflow: hidden; }.scrape-keyword-settings > div { display: grid; grid-template-columns: minmax(190px, .7fr) minmax(0, 1.8fr) auto; gap: 12px; align-items: start; padding: 14px; border: 1px solid #dce5e0; border-radius: 8px; background: #fff; }.scrape-keyword-settings label { display: grid; gap: 6px; margin: 0; color: #5d6b64; font-size: 12px; font-weight: 700; }.scrape-keyword-settings input,.scrape-keyword-settings textarea { width: 100%; border: 1px solid #cfe0d7; border-radius: 8px; background: #fff; color: #203a30; padding: 10px 12px; font: inherit; resize: vertical; }.scrape-keyword-settings textarea { min-height: 76px; line-height: 1.45; }.scrape-keyword-settings .btn { align-self: end; white-space: nowrap; }.scrape-keyword-toggle { margin-top: 10px; }.scrape-keyword-add-input { min-height: 42px; border: 1px solid #cfe0d7; border-radius: 8px; background: #fff; color: #203a30; padding: 10px 12px; font: 12px/1.2 var(--font-geist), Arial, sans-serif; }@media (max-width: 760px) { .scrape-keyword-settings > div { grid-template-columns: 1fr; }.scrape-keyword-settings.is-collapsed { max-height: 243px; }.scrape-keyword-settings .btn { width: 100%; } }
+
+/* Final phone pass for the dense operational screens. */
+@media (max-width: 760px) {
+  .workspace-panel > p { font-size: 14px; line-height: 1.6; }
+  .scrape-panel .scrape-form { gap: 16px; }
+  .scrape-panel .scrape-form > label { gap: 8px; }
+  .scrape-panel select, .scrape-panel input[type="number"], .scrape-tags { min-height: 48px; }
+  .scrape-tags { align-items: flex-start; padding: 7px; }
+  .scrape-tags input { min-height: 32px; flex-basis: 100%; padding: 7px 6px; }
+  .scrape-tags .scrape-tag { min-height: 30px; align-items: center; font-size: 12px; }
+  .scrape-tags .scrape-tag-remove { width: 22px; height: 22px; }
+  .scrape-keyword-picker { top: calc(100% - 28px); max-height: 220px; padding: 9px; }
+  .scrape-keyword-option { min-height: 36px; padding: 8px 11px; }
+  .scrape-status { margin-top: -4px; }
+  .scrape-results article { padding: 12px; }
+  .scrape-history { margin-top: 24px; padding-top: 18px; }
+  .scrape-history h2 { font-size: 20px; }
+  .scrape-history-list { gap: 10px; }
+  .scrape-history-list article { padding: 12px; }
+  .scrape-history-list span { overflow-wrap: anywhere; line-height: 1.5; }
+  .prospect-notes-drawer > header { padding-top: max(18px, env(safe-area-inset-top)); }
+  .prospect-notes-drawer h2 { max-width: 250px; font-size: 20px; overflow-wrap: anywhere; }
+  .prospect-notes-list { padding-top: 16px; padding-bottom: 16px; }
+  .prospect-notes-list article { padding: 12px; }
+  .prospect-note-form { padding-bottom: max(18px, env(safe-area-inset-bottom)); }
+}
+
+@media (max-width: 380px) {
+  .scrape-history-heading .btn { min-height: 44px; }
+  .scrape-history-list small { line-height: 1.45; }
+  .prospect-notes-drawer > header { gap: 10px; }
+  .prospect-notes-drawer h2 { max-width: 210px; font-size: 18px; }
+}
