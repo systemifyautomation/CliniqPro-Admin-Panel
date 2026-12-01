@@ -18,7 +18,7 @@ function rememberEmail(value) { const email = value.trim().toLowerCase(); if (!e
     return; document.cookie = `${LAST_EMAIL_COOKIE}=${encodeURIComponent(email)}; Max-Age=15552000; Path=/; SameSite=Lax${window.location.protocol === "https:" ? "; Secure" : ""}`; }
 function replaceRoute(path) { if (window.location.pathname !== path)
     window.history.replaceState(null, "", path); }
-function workspacePath(path) { return ["/prospects", "/clients", "/scrapes", "/scripts", "/email-templates", "/whatsapp-templates", "/settings"].includes(path) ? path : "/prospects"; }
+function workspacePath(path) { return ["/prospects", "/leads", "/clients", "/scrapes", "/scripts", "/email-templates", "/whatsapp-templates", "/settings"].includes(path) ? path : "/prospects"; }
 function consumeSignInSignal() { const url = new URL(window.location.href); if (url.searchParams.get("signed_in") !== "1")
     return false; url.searchParams.delete("signed_in"); window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`); return true; }
 function notifyOtherTabs() { try {

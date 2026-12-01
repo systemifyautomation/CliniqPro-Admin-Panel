@@ -112,6 +112,8 @@ async function logAuthActivity(env, request, activity) {
     body: JSON.stringify({
       email: activity.email || null,
       user_id: activity.userId || null,
+      team_id: activity.teamId || null,
+      scrape_request_id: activity.scrapeRequestId || null,
       event: activity.event,
       outcome: activity.outcome,
       reason: activity.reason || null,
@@ -240,9 +242,7 @@ function scrapeWebhookHeaders(env) {
   if (!secret) throw new Error("The scrape webhook secret is not configured.");
   return { "Content-Type": "application/json", Accept: "application/json", "X-scrapingma-Webhook-Secret": secret };
 }
-async function requestScrape(env, input, teamId, profileId) {
-  const webhookUrl = env.N8N_CREATE_SCRAPE_WEBHOOK_URL?.trim();
-  if (!webhookUrl) throw new Error("The scrape webhook URL is not configured.");
+function claimScrapeRequestCooldown(teamId, profileId) {
   const cooldownKey = `${teamId}:${profileId}`;
   const now = Date.now(); const lastRequestAt = scrapeRequestCooldowns.get(cooldownKey) || 0;
   const retryAfter = 60_000 - (now - lastRequestAt);
@@ -252,10 +252,26 @@ async function requestScrape(env, input, teamId, profileId) {
     throw error;
   }
   scrapeRequestCooldowns.set(cooldownKey, now);
-  const response = await fetch(webhookUrl, { method: "POST", headers: scrapeWebhookHeaders(env), body: JSON.stringify({ ...input, team_id: teamId, profile_id: profileId }) });
+  return cooldownKey;
+}
+async function createScrapeRequest(env, input, teamId, profileId) {
+  const rows = await supabaseDatabase(env, "/scrape_requests", {
+    method: "POST",
+    headers: { Prefer: "return=representation" },
+    body: JSON.stringify({ team_id: teamId, requested_by: profileId, country: input.country, city: input.city, keywords: input.keywords, status: "launched" }),
+  });
+  if (!rows?.[0]?.id) throw new Error("Could not create the scrape activity.");
+  return rows[0];
+}
+async function setScrapeRequestStatus(env, scrapeRequestId, status) {
+  await supabaseDatabase(env, `/scrape_requests?id=eq.${encodeURIComponent(scrapeRequestId)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status }) });
+}
+async function requestScrape(env, input, teamId, profileId, scrapeRequestId) {
+  const webhookUrl = env.N8N_CREATE_SCRAPE_WEBHOOK_URL?.trim();
+  if (!webhookUrl) throw new Error("The scrape webhook URL is not configured.");
+  const response = await fetch(webhookUrl, { method: "POST", headers: scrapeWebhookHeaders(env), body: JSON.stringify({ ...input, team_id: teamId, profile_id: profileId, scrape_request_id: scrapeRequestId }) });
   const raw = await response.text();
   if (!response.ok) {
-    scrapeRequestCooldowns.delete(cooldownKey);
     throw new Error(`The scrape webhook returned ${response.status}.`);
   }
   try { return JSON.parse(raw); } catch { return { message: raw || "Scrape requested." }; }
@@ -271,6 +287,29 @@ async function supabasePractices(env, requestUrl, teamId) {
   const places = await response.json().catch(() => []); if (!response.ok) throw new Error("Could not load prospects from Supabase.");
   const total = Number.parseInt((response.headers.get("Content-Range") || "").split("/")[1], 10);
   return { places: Array.isArray(places) ? places : [], total: Number.isFinite(total) ? total : 0, page, pageSize };
+}
+async function supabaseIntakeLeads(env, requestUrl, teamId) {
+  const page = queryNumber(requestUrl.searchParams.get("page"), 1, 100000); const pageSize = queryNumber(requestUrl.searchParams.get("pageSize"), 25, 100);
+  const params = new URLSearchParams({ select: "id,form_payload,form_url,platform,received_at,created_at", order: "received_at.desc", limit: String(pageSize), offset: String((page - 1) * pageSize), team_id: `eq.${teamId}` });
+  const query = searchTerm(requestUrl.searchParams.get("q"));
+  if (query) params.set("or", `(form_url.ilike.*${query}*,platform.ilike.*${query}*)`);
+  const url = env.SUPABASE_URL?.trim().replace(/\/$/, ""); const key = env.SUPABASE_SECRET_KEY?.trim(); if (!url || !key) throw new Error("Intake lead data is temporarily unavailable.");
+  const response = await fetch(`${url}/rest/v1/intake_leads?${params}`, { headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: "application/json", Prefer: "count=exact" } });
+  const leads = await response.json().catch(() => []); if (!response.ok) throw new Error("Could not load intake leads from Supabase.");
+  const total = Number.parseInt((response.headers.get("Content-Range") || "").split("/")[1], 10);
+  return { leads: Array.isArray(leads) ? leads : [], total: Number.isFinite(total) ? total : 0, page, pageSize };
+}
+function requiredUuid(value, message) {
+  if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) throw new Error(message);
+  return value;
+}
+async function recentScrapeProspects(env, teamId, profileId, scrapeRequestId) {
+  const requestId = requiredUuid(scrapeRequestId, "The scrape request ID is invalid.");
+  const params = new URLSearchParams({ select: "id,title,city,categoryName,created_at", team_id: `eq.${teamId}`, created_by: `eq.${profileId}`, scrape_request_id: `eq.${requestId}`, order: "created_at.desc", limit: "25" });
+  const url = env.SUPABASE_URL?.trim().replace(/\/$/, ""); const key = env.SUPABASE_SECRET_KEY?.trim(); if (!url || !key) throw new Error("Prospect data is temporarily unavailable.");
+  const response = await fetch(`${url}/rest/v1/${prospectTable(env)}?${params}`, { headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: "application/json" } });
+  const prospects = await response.json().catch(() => []); if (!response.ok) throw new Error("Could not check scrape results from Supabase.");
+  return { prospects: Array.isArray(prospects) ? prospects : [] };
 }
 
 export default {
@@ -545,6 +584,14 @@ export default {
         return withCookies(json(await supabasePractices(env, url, activeTeamId)), session.cookies);
       }
 
+      if (path === "/__directory-admin/intake-leads" && request.method === "GET") {
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
+        if (!activeTeamId) return withCookies(json({ leads: [], total: 0, page: 1, pageSize: queryNumber(url.searchParams.get("pageSize"), 25, 100) }), session.cookies);
+        return withCookies(json(await supabaseIntakeLeads(env, url, activeTeamId)), session.cookies);
+      }
+
       if (path === "/__directory-admin/scrapes/create" && request.method === "POST") {
         if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
         const input = scrapeRequestPayload(await payload(request));
@@ -553,8 +600,27 @@ export default {
         const profile = await profileFor(env, session.user.id);
         const activeMembership = memberships.find((membership) => membership.team_id === profile?.active_team_id) || memberships[0];
         if (!activeMembership) return json({ error: "No active workspace is available." }, 403);
-        const result = await requestScrape(env, input, activeMembership.team_id, session.user.id);
-        return withCookies(json({ ok: true, result }), session.cookies);
+        const cooldownKey = claimScrapeRequestCooldown(activeMembership.team_id, session.user.id);
+        let scrapeRequest;
+        try {
+          scrapeRequest = await createScrapeRequest(env, input, activeMembership.team_id, session.user.id);
+          await logAuthActivity(env, request, { email: session.user.email, userId: session.user.id, teamId: activeMembership.team_id, scrapeRequestId: scrapeRequest.id, event: "scrape_launched", outcome: "success" });
+          const result = await requestScrape(env, input, activeMembership.team_id, session.user.id, scrapeRequest.id);
+          await setScrapeRequestStatus(env, scrapeRequest.id, "accepted").catch(() => {});
+          return withCookies(json({ ok: true, result, requestId: scrapeRequest.id, startedAt: scrapeRequest.created_at }), session.cookies);
+        } catch (error) {
+          scrapeRequestCooldowns.delete(cooldownKey);
+          if (scrapeRequest?.id) await setScrapeRequestStatus(env, scrapeRequest.id, "webhook_failed").catch(() => {});
+          throw error;
+        }
+      }
+
+      if (path === "/__directory-admin/scrapes/latest" && request.method === "GET") {
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
+        if (!activeTeamId) return withCookies(json({ prospects: [] }), session.cookies);
+        return withCookies(json(await recentScrapeProspects(env, activeTeamId, session.user.id, url.searchParams.get("requestId"))), session.cookies);
       }
 
       return json({ error: "Not found." }, 404);
