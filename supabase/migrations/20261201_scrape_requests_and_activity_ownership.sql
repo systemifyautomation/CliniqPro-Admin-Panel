@@ -21,7 +21,7 @@ alter table public.prospects
   add column if not exists scrape_request_id uuid references public.scrape_requests(id) on delete restrict;
 
 create index if not exists prospects_scrape_request_idx
-  on public.prospects (scrape_request_id, created_at desc)
+  on public.prospects (scrape_request_id)
   where scrape_request_id is not null;
 
 -- Auth activity logs already have user_id in fresh installations. Keep this

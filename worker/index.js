@@ -305,7 +305,7 @@ function requiredUuid(value, message) {
 }
 async function recentScrapeProspects(env, teamId, profileId, scrapeRequestId) {
   const requestId = requiredUuid(scrapeRequestId, "The scrape request ID is invalid.");
-  const params = new URLSearchParams({ select: "id,title,city,categoryName,created_at", team_id: `eq.${teamId}`, created_by: `eq.${profileId}`, scrape_request_id: `eq.${requestId}`, order: "created_at.desc", limit: "25" });
+  const params = new URLSearchParams({ select: "id,title,city,categoryName", team_id: `eq.${teamId}`, created_by: `eq.${profileId}`, scrape_request_id: `eq.${requestId}`, order: "id.desc", limit: "25" });
   const url = env.SUPABASE_URL?.trim().replace(/\/$/, ""); const key = env.SUPABASE_SECRET_KEY?.trim(); if (!url || !key) throw new Error("Prospect data is temporarily unavailable.");
   const response = await fetch(`${url}/rest/v1/${prospectTable(env)}?${params}`, { headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: "application/json" } });
   const prospects = await response.json().catch(() => []); if (!response.ok) throw new Error("Could not check scrape results from Supabase.");
