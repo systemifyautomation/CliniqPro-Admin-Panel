@@ -29,6 +29,11 @@ const prospectImportFields = [
   ["phone", "Phone", ["phone", "telephone", "phonenumber", "mobile"]],
   ["email", "Email", ["email", "emailaddress"]],
   ["website", "Website", ["website", "url", "site", "web"]],
+  [
+    "cliniqpro_url",
+    "CliniqPro intake form",
+    ["cliniqprourl", "cliniqproformurl", "intakeformurl", "intakeurl"],
+  ],
   ["description", "Description", ["description", "about", "notes"]],
 ].map(([key, label, aliases]) => ({ key, label, aliases }));
 const leadImportFields = [
@@ -78,6 +83,24 @@ const value = (item, keys, fallback = "") =>
     ) || fallback;
 const webUrl = (item) =>
   item && /^https?:\/\//i.test(item) ? item : item ? `https://${item}` : "";
+function IntakeFormLink({ href }) {
+  return (
+    <a
+      className="prospect-intake-link"
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      aria-label="Open CliniqPro intake form"
+      title="Open CliniqPro intake form"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M8 3.5h8M9 2.5h6a1 1 0 0 1 1 1v2H8v-2a1 1 0 0 1 1-1Z" />
+        <rect x="5" y="5.5" width="14" height="16" rx="2" />
+        <path d="M9 11h6M9 15h4" />
+      </svg>
+    </a>
+  );
+}
 const readStages = (key) => {
   try {
     const saved = JSON.parse(localStorage.getItem(key) || "[]");
@@ -1676,6 +1699,7 @@ export default function Workspace({ user, onSignOut }) {
                     <p>
                       {selected.specialty} · {selected.city}
                     </p>
+                    <div className="crm-map-actions">
                     {value(selected.raw, [
                       "google_maps_url",
                       "url_maps",
@@ -1693,6 +1717,12 @@ export default function Workspace({ user, onSignOut }) {
                         Open in Maps
                       </PrimaryTextButton>
                     )}
+                    {webUrl(value(selected.raw, ["cliniqpro_url"])) && (
+                      <IntakeFormLink
+                        href={webUrl(value(selected.raw, ["cliniqpro_url"]))}
+                      />
+                    )}
+                    </div>
                   </div>
                   <div className="crm-detail-actions">
                     {prospectWhatsappHref && (
@@ -1953,6 +1983,7 @@ export default function Workspace({ user, onSignOut }) {
                       {selected.specialty} · {selected.city}
                     </p>
                     <div className="crm-detail-actions">
+                      <div className="crm-map-actions">
                       {value(selected.raw, [
                         "google_maps_url",
                         "url_maps",
@@ -1970,6 +2001,12 @@ export default function Workspace({ user, onSignOut }) {
                           Open in Maps
                         </PrimaryTextButton>
                       )}
+                      {webUrl(value(selected.raw, ["cliniqpro_url"])) && (
+                        <IntakeFormLink
+                          href={webUrl(value(selected.raw, ["cliniqpro_url"]))}
+                        />
+                      )}
+                      </div>
                       {prospectWhatsappHref && (
                         <PrimaryTextButton
                           href={prospectWhatsappHref}

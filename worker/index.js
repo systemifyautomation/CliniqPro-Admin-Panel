@@ -2118,6 +2118,7 @@ export default {
             "phone",
             "email",
             "website",
+            "cliniqpro_url",
             "description",
           ]),
         );
