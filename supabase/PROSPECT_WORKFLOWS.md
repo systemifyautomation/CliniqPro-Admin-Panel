@@ -15,7 +15,7 @@ teams, migrates matching legacy `status` values, and then removes `status`.
 `prospect_workflows` holds one current workflow record for each prospect:
 
 - `prospect_id` is both the primary key and a foreign key to `public.prospects(id)`.
-- `stage_states` is one JSONB object keyed by stable stage IDs, with boolean values. A new stage is absent (`null` when read) until it is changed for that prospect; renaming or deleting a stage does not invalidate stored state. `notes`, `next_follow_up_at`, and `follow_up_note` hold the remaining CRM state.
+- `stage_states` is one JSONB object keyed by stable stage IDs, with boolean values. A new stage is absent (`null` when read) until it is changed for that prospect; renaming or deleting a stage does not invalidate stored state. `is_paused` and `paused_at` store a reversible pause without changing completed stages; `notes`, `next_follow_up_at`, and `follow_up_note` hold the remaining CRM state.
 - `assigned_to`, `created_by`, and `updated_by` reference `auth.users(id)`.
 - `team_id` mirrors the owning prospect workspace, so workflow records cannot be mixed in application queries.
 

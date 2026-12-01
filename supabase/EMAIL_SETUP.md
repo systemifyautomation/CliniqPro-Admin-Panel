@@ -11,15 +11,16 @@ Supabase, not the Vite app, sends authentication emails. Configure these once in
    https://app.scraping.ma/__directory-admin/auth/confirm
    ```
 
-   For local development, also allow `http://localhost:5173/**` and `http://127.0.0.1:5173/**`. Supabase falls back to its Site URL (often `localhost:3000`) when the requested redirect URL is not allow-listed.
-5. Set the same public application URL in `.env.local` as `APP_URL`. It must be HTTPS in production. Do not derive it from a request header.
-6. In **Authentication -> SMTP Settings**, configure and verify the custom sender before inviting real users.
-7. Send a test of each template in a private browser window and verify the resulting session returns to the workspace.
+   For local development, also allow `http://localhost:5173/**` and `http://127.0.0.1:5173/**`. Supabase falls back to its Site URL when the requested redirect URL is not allow-listed.
+5. The Magic Link template must use `{{ .RedirectTo }}`, not `{{ .SiteURL }}`. The application sends the current request origin as its redirect target, so a link requested from localhost returns to localhost and a link requested from the deployed app returns there.
+6. Set the production public application URL in `.env.local` as `APP_URL`. It must be HTTPS in production; the local Vite server safely uses its localhost request origin instead.
+7. In **Authentication -> SMTP Settings**, configure and verify the custom sender before inviting real users.
+8. Send a test of each template in a private browser window and verify the resulting session returns to the workspace.
 
-The magic-link template must retain this exact Supabase syntax. It sends the hash to the Worker, which verifies it and writes the secure session cookies before redirecting to the workspace:
+The magic-link template must retain this exact Supabase syntax. It sends the hash to the request-specific callback, which verifies it and writes the secure session cookies before redirecting to the workspace:
 
 ```html
-<a href="{{ .SiteURL }}/__directory-admin/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email">Sign in</a>
+<a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&amp;type=email">Sign in</a>
 ```
 
 The sign-up confirmation template must retain `{{ .ConfirmationURL }}`. Do not put Supabase secret keys, SMTP credentials, or real URLs in this repository.

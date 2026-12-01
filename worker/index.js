@@ -749,6 +749,7 @@ async function requestScrape(env, input, teamId, profileId, scrapeRequestId) {
   }
 }
 async function supabasePractices(env, requestUrl, teamId) {
+  const prospectId = requestUrl.searchParams.get("prospectId") || "";
   const page = queryNumber(requestUrl.searchParams.get("page"), 1, 100000);
   const pageSize = queryNumber(
     requestUrl.searchParams.get("pageSize"),
@@ -756,19 +757,58 @@ async function supabasePractices(env, requestUrl, teamId) {
     100,
   );
   const params = new URLSearchParams({
-    select: "*,prospect_workflows(stage_states,notes)",
+    select: "*,prospect_workflows(stage_states,notes,is_paused,paused_at)",
     order: "title.asc",
     limit: String(pageSize),
-    offset: String((page - 1) * pageSize),
+    offset: String(prospectId ? 0 : (page - 1) * pageSize),
     team_id: `eq.${teamId}`,
   });
   const query = searchTerm(requestUrl.searchParams.get("q"));
   const stageId = requestUrl.searchParams.get("stageId") || "";
+  const categoryInput = requestUrl.searchParams.get("categories") || "";
+  const createdAfter = requestUrl.searchParams.get("createdAfter") || "";
+  const createdBefore = requestUrl.searchParams.get("createdBefore") || "";
+  if (prospectId) {
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        prospectId,
+      )
+    )
+      throw new Error("The prospect identifier is invalid.");
+    params.set("id", `eq.${prospectId}`);
+  }
   if (query)
     params.set(
       "or",
       `(title.ilike.*${query}*,city.ilike.*${query}*,categoryName.ilike.*${query}*)`,
     );
+  let categories = [];
+  if (categoryInput) {
+    try {
+      const parsed = JSON.parse(categoryInput);
+      if (!Array.isArray(parsed)) throw new Error();
+      categories = [...new Set(parsed.map(searchTerm).filter(Boolean))].slice(0, 50);
+    } catch {
+      throw new Error("The category filter is invalid.");
+    }
+    if (!categories.length) throw new Error("The category filter is invalid.");
+    params.set(
+      "categoryName",
+      `in.(${categories.map((category) => `"${category}"`).join(",")})`,
+    );
+  }
+  if (createdAfter) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(createdAfter))
+      throw new Error("The start date filter is invalid.");
+    params.append("created_at", `gte.${createdAfter}T00:00:00.000Z`);
+  }
+  if (createdBefore) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(createdBefore))
+      throw new Error("The end date filter is invalid.");
+    const endOfDay = new Date(`${createdBefore}T00:00:00.000Z`);
+    endOfDay.setUTCDate(endOfDay.getUTCDate() + 1);
+    params.append("created_at", `lt.${endOfDay.toISOString()}`);
+  }
   if (stageId) {
     if (
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -776,7 +816,10 @@ async function supabasePractices(env, requestUrl, teamId) {
       )
     )
       throw new Error("The stage filter is invalid.");
-    params.set("select", "*,prospect_workflows!inner(stage_states,notes)");
+    params.set(
+      "select",
+      "*,prospect_workflows!inner(stage_states,notes,is_paused,paused_at)",
+    );
     params.set("prospect_workflows.stage_states", `cs.{\"${stageId}\":true}`);
   }
   const url = env.SUPABASE_URL?.trim().replace(/\/$/, "");
@@ -806,6 +849,17 @@ async function supabasePractices(env, requestUrl, teamId) {
     page,
     pageSize,
   };
+}
+async function prospectCategories(env, teamId) {
+  const rows = await supabaseDatabase(
+    env,
+    `/${prospectTable(env)}?select=categoryName&team_id=eq.${encodeURIComponent(teamId)}&categoryName=not.is.null&order=categoryName.asc&limit=10000`,
+  );
+  return [...new Set(
+    (Array.isArray(rows) ? rows : [])
+      .map((row) => typeof row.categoryName === "string" ? row.categoryName.trim() : "")
+      .filter(Boolean),
+  )].sort((left, right) => left.localeCompare(right));
 }
 async function supabaseIntakeLeads(env, requestUrl, teamId) {
   const page = queryNumber(requestUrl.searchParams.get("page"), 1, 100000);
@@ -1807,6 +1861,87 @@ export default {
         return withCookies(json({ notes }), session.cookies);
       }
 
+      if (
+        path === "/__directory-admin/prospect-workflows/pause" &&
+        request.method === "POST"
+      ) {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
+        const { prospectId, paused } = await payload(request);
+        if (
+          typeof prospectId !== "string" ||
+          !/^[0-9a-f-]{36}$/i.test(prospectId) ||
+          typeof paused !== "boolean"
+        )
+          return json({ error: "The pause update is invalid." }, 400);
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        )
+          ? profile.active_team_id
+          : memberships[0]?.team_id;
+        const prospects = await supabaseDatabase(
+          env,
+          `/${prospectTable(env)}?select=id&id=eq.${encodeURIComponent(prospectId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`,
+        );
+        if (!prospects.length)
+          return json(
+            { error: "Prospect not found in the active workspace." },
+            404,
+          );
+        const workflows = await supabaseDatabase(
+          env,
+          `/prospect_workflows?select=prospect_id&prospect_id=eq.${encodeURIComponent(prospectId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`,
+        );
+        await supabaseDatabase(
+          env,
+          "/prospect_workflows?on_conflict=prospect_id",
+          {
+            method: "POST",
+            headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+            body: JSON.stringify({
+              prospect_id: prospectId,
+              team_id: activeTeamId,
+              is_paused: paused,
+              paused_at: paused ? new Date().toISOString() : null,
+              ...(workflows[0] ? {} : { created_by: session.user.id }),
+              updated_by: session.user.id,
+            }),
+          },
+        );
+        return withCookies(json({ ok: true, isPaused: paused }), session.cookies);
+      }
+
+      const prospectDeleteMatch = path.match(
+        /^\/__directory-admin\/prospects\/([0-9a-f-]{36})$/i,
+      );
+      if (prospectDeleteMatch && request.method === "DELETE") {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        )
+          ? profile.active_team_id
+          : memberships[0]?.team_id;
+        const deleted = await supabaseDatabase(
+          env,
+          `/${prospectTable(env)}?id=eq.${encodeURIComponent(prospectDeleteMatch[1])}&team_id=eq.${encodeURIComponent(activeTeamId)}`,
+          {
+            method: "DELETE",
+            headers: { Prefer: "return=representation" },
+          },
+        );
+        if (!deleted.length)
+          return json(
+            { error: "Prospect not found in the active workspace." },
+            404,
+          );
+        return withCookies(json({ ok: true }), session.cookies);
+      }
+
       if (path === "/__directory-admin/teams" && request.method === "GET") {
         await acceptPendingInvitations(env, session.user);
         const memberships = await ensureWorkspace(env, session.user);
@@ -1942,6 +2077,27 @@ export default {
           );
         return withCookies(
           json(await supabasePractices(env, url, activeTeamId)),
+          session.cookies,
+        );
+      }
+
+      if (
+        path === "/__directory-admin/prospect-categories" &&
+        request.method === "GET"
+      ) {
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        )
+          ? profile.active_team_id
+          : memberships[0]?.team_id;
+        return withCookies(
+          json({
+            categories: activeTeamId
+              ? await prospectCategories(env, activeTeamId)
+              : [],
+          }),
           session.cookies,
         );
       }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { PrimaryTextButton, SecondaryTextButton } from "./components/Buttons";
 import LoadingIndicator from "./components/LoadingIndicator";
 import NavigationIcon from "./components/NavigationIcon";
@@ -98,7 +98,17 @@ const readStages = (key) => {
 };
 function sectionForPath(pathname) {
   if (pathname === "/scripts") return "scrapes";
+  if (/^\/prospects\/[^/]+\/?$/.test(pathname)) return "prospects";
   return navigation.find((item) => item.path === pathname)?.id || "prospects";
+}
+function prospectIdForPath(pathname) {
+  const match = /^\/prospects\/([^/]+)\/?$/.exec(pathname);
+  if (!match) return "";
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return "";
+  }
 }
 function normalize(place, index, stages) {
   const workflow = Array.isArray(place.prospect_workflows)
@@ -116,6 +126,7 @@ function normalize(place, index, stages) {
     : typeof workflow?.notes === "string" && workflow.notes.trim()
       ? [{ id: "legacy-note", text: workflow.notes.trim() }]
       : [];
+  const isPaused = workflow?.is_paused === true;
   const activeStage = stages.find((stage) => stageStates[stage.id] === true);
   return {
     raw: place,
@@ -129,7 +140,8 @@ function normalize(place, index, stages) {
     ),
     stageStates,
     notes: savedNotes,
-    status: activeStage?.name || stages[0]?.name || "To contact",
+    isPaused,
+    status: isPaused ? "Paused" : activeStage?.name || stages[0]?.name || "To contact",
   };
 }
 function formatPhone(phone) {
@@ -197,6 +209,30 @@ function labelForKey(key) {
   return String(key)
     .replace(/[_-]+/g, " ")
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+function StageProgress({ stages, stageStates }) {
+  if (!stages.length) return null;
+  const completed = stages.filter((stage) => stageStates[stage.id] === true);
+  return (
+    <div
+      className="prospect-stage-progress"
+      aria-label={`${completed.length} of ${stages.length} stages completed`}
+      title={stages
+        .map((stage) => `${stage.name}: ${stageStates[stage.id] ? "complete" : "not complete"}`)
+        .join(" · ")}
+    >
+      {stages.map((stage, index) => (
+        <span
+          className={stageStates[stage.id] ? "is-complete" : ""}
+          key={stage.id}
+          aria-hidden="true"
+        >
+          <i />
+          {index < stages.length - 1 && <b />}
+        </span>
+      ))}
+    </div>
+  );
 }
 function ProspectNotesDrawer({
   open,
@@ -872,8 +908,18 @@ export default function Workspace({ user, onSignOut }) {
   const [total, setTotal] = useState(0);
   const pageSize = 25;
   const [selectedId, setSelectedId] = useState("");
+  const [routeProspectId, setRouteProspectId] = useState(() =>
+    prospectIdForPath(window.location.pathname),
+  );
+  const [isDirectProspectRoute, setIsDirectProspectRoute] = useState(() =>
+    Boolean(prospectIdForPath(window.location.pathname)),
+  );
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [createdAfter, setCreatedAfter] = useState("");
+  const [createdBefore, setCreatedBefore] = useState("");
+  const [categoryOptions, setCategoryOptions] = useState([]);
+  const [selectedCategories, setSelectedCategories] = useState([]);
   const [section, setSection] = useState(() =>
     sectionForPath(window.location.pathname),
   );
@@ -916,6 +962,9 @@ export default function Workspace({ user, onSignOut }) {
         setSettingsDirty(false);
       }
       setSection(nextSection);
+      const nextProspectId = prospectIdForPath(window.location.pathname);
+      setRouteProspectId(nextProspectId);
+      setIsDirectProspectRoute(Boolean(nextProspectId));
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -989,13 +1038,32 @@ export default function Workspace({ user, onSignOut }) {
       });
   }, []);
   useEffect(() => {
-    setLoadingPlaces(true);
+    fetch("/__directory-admin/prospect-categories", {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error);
+        return body.categories;
+      })
+      .then((categories) => setCategoryOptions(categories))
+      .catch(() => setCategoryOptions([]));
+  }, []);
+  useEffect(() => {
+    const needsRouteLookup = Boolean(routeProspectId) && isDirectProspectRoute;
+    if (!items.length) setLoadingPlaces(true);
     const params = new URLSearchParams({
       page: String(page),
       pageSize: String(pageSize),
       q: query,
     });
     if (statusFilter) params.set("stageId", statusFilter);
+    if (createdAfter) params.set("createdAfter", createdAfter);
+    if (createdBefore) params.set("createdBefore", createdBefore);
+    if (selectedCategories.length)
+      params.set("categories", JSON.stringify(selectedCategories));
+    if (needsRouteLookup) params.set("prospectId", routeProspectId);
     fetch(`/__directory-admin/places?${params}`, {
       method: "GET",
       headers: { Accept: "application/json" },
@@ -1013,34 +1081,29 @@ export default function Workspace({ user, onSignOut }) {
           normalize(place, index, stages),
         );
         setItems(next);
-        setSelectedId(next[0]?.id || "");
+        setSelectedId(
+          routeProspectId
+            ? next.find((item) => item.id === routeProspectId)?.id || ""
+            : next[0]?.id || "",
+        );
         setMessage(`${next.length} prospect(s) loaded.`);
       })
       .catch((error) =>
         setMessage(error.message || "Could not load prospects."),
       )
       .finally(() => setLoadingPlaces(false));
-  }, [page, query, statusFilter, stages]);
+  }, [
+    page,
+    query,
+    statusFilter,
+    createdAfter,
+    createdBefore,
+    selectedCategories,
+    routeProspectId,
+    isDirectProspectRoute,
+    stages,
+  ]);
   const selected = items.find((item) => item.id === selectedId);
-  const matches = useMemo(
-    () =>
-      items.filter((item) =>
-        `${item.name} ${item.city} ${item.specialty}`
-          .toLowerCase()
-          .includes(query.toLowerCase()),
-      ),
-    [items, query],
-  );
-  const counts = useMemo(
-    () =>
-      Object.fromEntries(
-        stages.map((stage) => [
-          stage.id,
-          items.filter((item) => item.stageStates[stage.id] === true).length,
-        ]),
-      ),
-    [items, stages],
-  );
   const phone = selected
     ? value(selected.raw, ["phone", "phoneUnformatted", "phone_unformatted"])
     : "";
@@ -1159,6 +1222,17 @@ export default function Workspace({ user, onSignOut }) {
     if (window.location.pathname !== item.path)
       window.history.pushState(null, "", item.path);
     setSection(item.id);
+    setRouteProspectId(item.id === "prospects" ? "" : prospectIdForPath(item.path));
+    setIsDirectProspectRoute(false);
+  }
+  function selectProspect(item) {
+    const path = `/prospects/${encodeURIComponent(item.id)}`;
+    if (window.location.pathname !== path)
+      window.history.pushState(null, "", path);
+    setPage(1);
+    setRouteProspectId(item.id);
+    setIsDirectProspectRoute(false);
+    setSelectedId(item.id);
   }
   useEffect(() => {
     fetch("/__directory-admin/profile", {
@@ -1257,6 +1331,68 @@ export default function Workspace({ user, onSignOut }) {
           : item,
       ),
     );
+  }
+  async function setProspectPaused(paused) {
+    if (!selected) return;
+    try {
+      const response = await fetch(
+        "/__directory-admin/prospect-workflows/pause",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ prospectId: selected.id, paused }),
+        },
+      );
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error);
+      setItems((current) =>
+        current.map((item) =>
+          item.id === selected.id
+            ? {
+                ...item,
+                isPaused: body.isPaused,
+                status: body.isPaused
+                  ? "Paused"
+                  : stages.find((stage) => item.stageStates[stage.id] === true)
+                    ?.name || "To contact",
+              }
+            : item,
+        ),
+      );
+      setMessage(body.isPaused ? "Prospect paused." : "Prospect resumed.");
+    } catch (error) {
+      setMessage(error.message || "Could not update this prospect.");
+    }
+  }
+  async function deleteProspect() {
+    if (
+      !selected ||
+      !window.confirm(
+        `Delete ${selected.name} permanently? This cannot be undone.`,
+      )
+    )
+      return;
+    try {
+      const response = await fetch(
+        `/__directory-admin/prospects/${encodeURIComponent(selected.id)}`,
+        { method: "DELETE", headers: { Accept: "application/json" } },
+      );
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error);
+      const remaining = items.filter((item) => item.id !== selected.id);
+      setItems(remaining);
+      setTotal((current) => Math.max(0, current - 1));
+      setSelectedId(remaining[0]?.id || "");
+      setRouteProspectId("");
+      setIsDirectProspectRoute(false);
+      window.history.pushState(null, "", "/prospects");
+      setMessage("Prospect deleted.");
+    } catch (error) {
+      setMessage(error.message || "Could not delete this prospect.");
+    }
   }
   async function addProspectNote(event) {
     event.preventDefault();
@@ -1376,62 +1512,110 @@ export default function Workspace({ user, onSignOut }) {
             <h1>Prospects</h1>
             <ImportRecordsPanel kind="prospects" fields={prospectImportFields} onImport={importProspects} />
           </header>
-          <section className="crm-summary" aria-label="Prospect summary">
-            {stages.map((stage) => (
-              <article key={stage.id}>
-                <span>{stage.name}</span>
-                <strong>{counts[stage.id]}</strong>
-              </article>
-            ))}
-          </section>
           <p className="crm-load-state" role="status">
             {message}
           </p>
+          <section className="prospect-filters" aria-label="Filter prospects">
+            <label>
+              Search
+              <input
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setPage(1);
+                }}
+                placeholder="Name, city, or specialty"
+              />
+            </label>
+            <label>
+              Status
+              <select
+                value={statusFilter}
+                onChange={(event) => {
+                  setStatusFilter(event.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All statuses</option>
+                {stages.map((stage) => (
+                  <option value={stage.id} key={stage.id}>
+                    {stage.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Created after
+              <input
+                type="date"
+                value={createdAfter}
+                onChange={(event) => {
+                  setCreatedAfter(event.target.value);
+                  setPage(1);
+                }}
+              />
+            </label>
+            <label>
+              Created before
+              <input
+                type="date"
+                value={createdBefore}
+                onChange={(event) => {
+                  setCreatedBefore(event.target.value);
+                  setPage(1);
+                }}
+              />
+            </label>
+            <div className="prospect-category-field">
+              <span>Category</span>
+              <details className="prospect-category-filter">
+                <summary>
+                  {selectedCategories.length
+                    ? `${selectedCategories.length} selected`
+                    : "All categories"}
+                </summary>
+                <div>
+                  {categoryOptions.length ? (
+                    categoryOptions.map((category) => (
+                      <label key={category}>
+                        <input
+                          type="checkbox"
+                          checked={selectedCategories.includes(category)}
+                          onChange={() => {
+                            setSelectedCategories((current) =>
+                              current.includes(category)
+                                ? current.filter((item) => item !== category)
+                                : [...current, category],
+                            );
+                            setPage(1);
+                          }}
+                        />
+                        {category}
+                      </label>
+                    ))
+                  ) : (
+                    <span>No categories available</span>
+                  )}
+                </div>
+              </details>
+            </div>
+          </section>
           <section className="crm-workspace">
             <aside>
-              <div className="prospect-filters">
-                <label>
-                  Search
-                  <input
-                    value={query}
-                    onChange={(event) => {
-                      setQuery(event.target.value);
-                      setPage(1);
-                    }}
-                    placeholder="Name, city, or specialty"
-                  />
-                </label>
-                <label>
-                  Status
-                  <select
-                    value={statusFilter}
-                    onChange={(event) => {
-                      setStatusFilter(event.target.value);
-                      setPage(1);
-                    }}
-                  >
-                    <option value="">All statuses</option>
-                    {stages.map((stage) => (
-                      <option value={stage.id} key={stage.id}>
-                        {stage.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
               <div className="crm-practice-list">
-                {matches.map((item) => (
+                {items.map((item) => (
                   <button
                     type="button"
                     key={item.id}
-                    className={item.id === selected?.id ? "active" : ""}
-                    onClick={() => setSelectedId(item.id)}
+                    className={`${item.id === selected?.id ? "active" : ""}${item.isPaused ? " is-paused" : ""}`}
+                    onClick={() => selectProspect(item)}
                   >
                     <strong>{item.name}</strong>
                     <span>
                       {item.city} · {item.specialty}
                     </span>
                     <em>{item.status}</em>
+                    <StageProgress stages={stages} stageStates={item.stageStates} />
                   </button>
                 ))}
               </div>
@@ -1517,6 +1701,19 @@ export default function Workspace({ user, onSignOut }) {
                       {selected.notes.length
                         ? ` (${selected.notes.length})`
                         : ""}
+                    </SecondaryTextButton>
+                    <SecondaryTextButton
+                      type="button"
+                      onClick={() => setProspectPaused(!selected.isPaused)}
+                    >
+                      {selected.isPaused ? "Resume prospect" : "Pause prospect"}
+                    </SecondaryTextButton>
+                    <SecondaryTextButton
+                      className="prospect-delete-action"
+                      type="button"
+                      onClick={deleteProspect}
+                    >
+                      Delete prospect
                     </SecondaryTextButton>
                   </div>
                   <dl className="crm-detail-grid">
