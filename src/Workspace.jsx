@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PrimaryTextButton, SecondaryTextButton } from "./components/Buttons";
 import LoadingIndicator from "./components/LoadingIndicator";
 import NavigationIcon from "./components/NavigationIcon";
@@ -920,6 +920,7 @@ export default function Workspace({ user, onSignOut }) {
   const [createdBefore, setCreatedBefore] = useState("");
   const [categoryOptions, setCategoryOptions] = useState([]);
   const [selectedCategories, setSelectedCategories] = useState([]);
+  const categoryFilterRef = useRef(null);
   const [section, setSection] = useState(() =>
     sectionForPath(window.location.pathname),
   );
@@ -942,6 +943,16 @@ export default function Workspace({ user, onSignOut }) {
         "settings-dirty-change",
         onSettingsDirtyChange,
       );
+  }, []);
+  useEffect(() => {
+    const closeCategoryFilter = (event) => {
+      if (!categoryFilterRef.current?.contains(event.target)) {
+        categoryFilterRef.current?.removeAttribute("open");
+      }
+    };
+
+    document.addEventListener("pointerdown", closeCategoryFilter);
+    return () => document.removeEventListener("pointerdown", closeCategoryFilter);
   }, []);
   useEffect(() => {
     const onPopState = () => {
@@ -1568,7 +1579,7 @@ export default function Workspace({ user, onSignOut }) {
             </label>
             <div className="prospect-category-field">
               <span>Category</span>
-              <details className="prospect-category-filter">
+              <details ref={categoryFilterRef} className="prospect-category-filter">
                 <summary>
                   {selectedCategories.length
                     ? `${selectedCategories.length} selected`
