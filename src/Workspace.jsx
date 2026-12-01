@@ -64,6 +64,7 @@ function ScrapePanel() {
     const [keywordInput, setKeywordInput] = useState("");
     const [keywords, setKeywords] = useState([]);
     const [suggestedKeywords, setSuggestedKeywords] = useState([]);
+    const [keywordPickerOpen, setKeywordPickerOpen] = useState(false);
     const [maxPlaces, setMaxPlaces] = useState("1000");
     const [submitting, setSubmitting] = useState(false);
     const [status, setStatus] = useState("");
@@ -80,6 +81,8 @@ function ScrapePanel() {
     const pendingKeywords = keywordInput.split(",").map((item) => item.trim()).filter(Boolean);
     const nextKeywords = [...new Set([...keywords, ...pendingKeywords])];
     const parsedMaxPlaces = Number(maxPlaces);
+    const matchingSuggestions = suggestedKeywords.filter((item) => { const keyword = item.keyword || item.specialty || ""; return keyword.toLocaleLowerCase().includes(keywordInput.trim().toLocaleLowerCase()) && !keywords.includes(keyword); });
+    const chooseSuggestedKeyword = (keyword) => { setKeywords((current) => [...new Set([...current, keyword])]); setKeywordInput(""); setKeywordPickerOpen(false); };
     const canSubmit = Boolean(country && city && nextKeywords.length && nextKeywords.length <= 20 && Number.isInteger(parsedMaxPlaces) && parsedMaxPlaces >= 1 && parsedMaxPlaces <= 1000);
     useEffect(() => {
         if (!watchRequestId)
@@ -137,7 +140,7 @@ function ScrapePanel() {
                 event.preventDefault();
                 addKeywords(keywordInput);
             }
-        }} onBlur={() => addKeywords(keywordInput)} placeholder="Choose a saved keyword or type one"/><datalist id="scrape-keyword-suggestions">{suggestedKeywords.map((item) => <option value={item.keyword || item.specialty} label={item.description || item.definition || ""} key={item.keyword || item.specialty}/>)}</datalist></span><small>Choose a saved suggestion, or press Enter/comma for a manual keyword.</small></label><input type="hidden" name="keywords" value={keywords.join(",")}/><PrimaryTextButton type="submit" disabled={submitting || !canSubmit}>{submitting ? "Starting scrape…" : "Start a scrape"}</PrimaryTextButton>{status && <p className="scrape-status" role="status">{status}</p>}{newProspects.length > 0 && <div className="scrape-results" aria-live="polite">{newProspects.map((prospect) => <article key={prospect.id}><strong>{prospect.title || "Unnamed prospect"}</strong><span>{[prospect.categoryName, prospect.city].filter(Boolean).join(" · ")}</span></article>)}</div>}</form></section>;
+        }} onFocus={() => setKeywordPickerOpen(true)} onBlur={() => { addKeywords(keywordInput); setKeywordPickerOpen(false); }} placeholder="Choose a saved keyword or type one"/></span>{keywordPickerOpen && matchingSuggestions.length > 0 && <div className="scrape-keyword-picker" role="listbox">{matchingSuggestions.map((item) => { const keyword = item.keyword || item.specialty; const description = item.description || item.definition || ""; return <button type="button" key={keyword} className="scrape-keyword-option" title={description} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseSuggestedKeyword(keyword)}>{keyword}</button>; })}</div>}<small>Choose a saved suggestion, or press Enter/comma for a manual keyword.</small></label><input type="hidden" name="keywords" value={keywords.join(",")}/><PrimaryTextButton type="submit" disabled={submitting || !canSubmit}>{submitting ? "Starting scrape…" : "Start a scrape"}</PrimaryTextButton>{status && <p className="scrape-status" role="status">{status}</p>}{newProspects.length > 0 && <div className="scrape-results" aria-live="polite">{newProspects.map((prospect) => <article key={prospect.id}><strong>{prospect.title || "Unnamed prospect"}</strong><span>{[prospect.categoryName, prospect.city].filter(Boolean).join(" · ")}</span></article>)}</div>}</form></section>;
 }
 function Panel({ section, practices, whatsappTemplate }) {
     if (section === "leads")
