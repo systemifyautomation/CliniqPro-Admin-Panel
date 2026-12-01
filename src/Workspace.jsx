@@ -63,6 +63,7 @@ function ScrapePanel() {
     const [city, setCity] = useState("");
     const [keywordInput, setKeywordInput] = useState("");
     const [keywords, setKeywords] = useState([]);
+    const [suggestedKeywords, setSuggestedKeywords] = useState([]);
     const [maxPlaces, setMaxPlaces] = useState("1000");
     const [submitting, setSubmitting] = useState(false);
     const [status, setStatus] = useState("");
@@ -75,6 +76,7 @@ function ScrapePanel() {
         setKeywordInput("");
     };
     const cities = scrapeLocations[country] || [];
+    useEffect(() => { fetch("/__directory-admin/scrape-keywords", { headers: { Accept: "application/json" }, cache: "no-store" }).then(async (response) => { const body = await response.json(); if (!response.ok) throw new Error(body.error); return body.keywords; }).then((keywords) => setSuggestedKeywords(Array.isArray(keywords) ? keywords : [])).catch(() => {}); }, []);
     const pendingKeywords = keywordInput.split(",").map((item) => item.trim()).filter(Boolean);
     const nextKeywords = [...new Set([...keywords, ...pendingKeywords])];
     const parsedMaxPlaces = Number(maxPlaces);
@@ -130,12 +132,12 @@ function ScrapePanel() {
             setSubmitting(false);
         }
     }
-    return <section className="workspace-panel scrape-panel"><span className="crm-kicker">DATA COLLECTION</span><h1>Scrapes</h1><p>Prepare a location-based scrape request. Your active workspace and profile IDs are attached securely by the server.</p><form className="scrape-form" onSubmit={submit}><label>Country<select value={country} onChange={(event) => { setCountry(event.target.value); setCity(""); }}>{scrapeCountries.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label>City<select value={city} onChange={(event) => setCity(event.target.value)} required><option value="">Select a city</option>{cities.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label>Maximum places<input type="number" min="1" max="1000" step="1" inputMode="numeric" value={maxPlaces} onChange={(event) => setMaxPlaces(event.target.value)} required/><small>1 to 1,000 places per scrape.</small></label><label>Keywords<span className="scrape-tags">{keywords.map((item) => <button type="button" key={item} onClick={() => setKeywords((current) => current.filter((keyword) => keyword !== item))}>{item} <span aria-hidden="true">×</span></button>)}<input value={keywordInput} onChange={(event) => setKeywordInput(event.target.value)} onKeyDown={(event) => {
+    return <section className="workspace-panel scrape-panel"><span className="crm-kicker">DATA COLLECTION</span><h1>Scrapes</h1><p>Prepare a location-based scrape request. Your active workspace and profile IDs are attached securely by the server.</p><form className="scrape-form" onSubmit={submit}><label>Country<select value={country} onChange={(event) => { setCountry(event.target.value); setCity(""); }}>{scrapeCountries.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label>City<select value={city} onChange={(event) => setCity(event.target.value)} required><option value="">Select a city</option>{cities.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label>Maximum places<input type="number" min="1" max="1000" step="1" inputMode="numeric" value={maxPlaces} onChange={(event) => setMaxPlaces(event.target.value)} required/><small>1 to 1,000 places per scrape.</small></label><label>Keywords<span className="scrape-tags">{keywords.map((item) => <button type="button" key={item} onClick={() => setKeywords((current) => current.filter((keyword) => keyword !== item))}>{item} <span aria-hidden="true">×</span></button>)}<input list="scrape-keyword-suggestions" value={keywordInput} onChange={(event) => setKeywordInput(event.target.value)} onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === ",") {
                 event.preventDefault();
                 addKeywords(keywordInput);
             }
-        }} onBlur={() => addKeywords(keywordInput)} placeholder="e.g. dentist, orthodontist"/></span><small>Press Enter or comma to add a keyword.</small></label><input type="hidden" name="keywords" value={keywords.join(",")}/><PrimaryTextButton type="submit" disabled={submitting || !canSubmit}>{submitting ? "Starting scrape…" : "Start a scrape"}</PrimaryTextButton>{status && <p className="scrape-status" role="status">{status}</p>}{newProspects.length > 0 && <div className="scrape-results" aria-live="polite">{newProspects.map((prospect) => <article key={prospect.id}><strong>{prospect.title || "Unnamed prospect"}</strong><span>{[prospect.categoryName, prospect.city].filter(Boolean).join(" · ")}</span></article>)}</div>}</form></section>;
+        }} onBlur={() => addKeywords(keywordInput)} placeholder="Choose a saved keyword or type one"/><datalist id="scrape-keyword-suggestions">{suggestedKeywords.map((item) => <option value={item.keyword || item.specialty} label={item.description || item.definition || ""} key={item.keyword || item.specialty}/>)}</datalist></span><small>Choose a saved suggestion, or press Enter/comma for a manual keyword.</small></label><input type="hidden" name="keywords" value={keywords.join(",")}/><PrimaryTextButton type="submit" disabled={submitting || !canSubmit}>{submitting ? "Starting scrape…" : "Start a scrape"}</PrimaryTextButton>{status && <p className="scrape-status" role="status">{status}</p>}{newProspects.length > 0 && <div className="scrape-results" aria-live="polite">{newProspects.map((prospect) => <article key={prospect.id}><strong>{prospect.title || "Unnamed prospect"}</strong><span>{[prospect.categoryName, prospect.city].filter(Boolean).join(" · ")}</span></article>)}</div>}</form></section>;
 }
 function Panel({ section, practices, whatsappTemplate }) {
     if (section === "leads")

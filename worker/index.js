@@ -238,6 +238,11 @@ function scrapeRequestPayload(body) {
   if (!country || !city || !keywords.length || keywords.length > 20 || !Number.isInteger(maxPlaces) || maxPlaces < 1 || maxPlaces > 1000) return null;
   return { country, city, keywords, max_places: maxPlaces };
 }
+function scrapeKeywordsPayload(body) {
+  if (!Array.isArray(body?.keywords) || body.keywords.length > 100) return null;
+  const keywords = body.keywords.map((item) => ({ keyword: typeof item === "string" ? item.trim().slice(0, 100) : typeof item?.keyword === "string" ? item.keyword.trim().slice(0, 100) : typeof item?.specialty === "string" ? item.specialty.trim().slice(0, 100) : "", description: typeof item?.description === "string" ? item.description.trim().slice(0, 1000) : typeof item?.definition === "string" ? item.definition.trim().slice(0, 1000) : "" })).filter((item) => item.keyword);
+  return keywords.length === body.keywords.length && new Set(keywords.map((item) => item.keyword.toLocaleLowerCase())).size === keywords.length ? keywords : null;
+}
 function scrapeWebhookHeaders(env) {
   const secret = env.N8N_WEBHOOK_SECRET?.trim();
   if (!secret) throw new Error("The scrape webhook secret is not configured.");
@@ -498,6 +503,16 @@ export default {
         const memberships = await ensureWorkspace(env, session.user); const profile = await profileFor(env, session.user.id); const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
         const teams = await supabaseDatabase(env, `/teams?select=stage_definitions&id=eq.${encodeURIComponent(activeTeamId)}&limit=1`);
         return withCookies(json({ stages: Array.isArray(teams[0]?.stage_definitions) ? teams[0].stage_definitions : [] }), session.cookies);
+      }
+
+      if (path === "/__directory-admin/scrape-keywords" && ["GET", "PUT"].includes(request.method)) {
+        if (request.method === "PUT" && !requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+        const memberships = await ensureWorkspace(env, session.user); const profile = await profileFor(env, session.user.id); const activeMembership = memberships.find((membership) => membership.team_id === profile?.active_team_id) || memberships[0];
+        if (request.method === "GET") { const teams = await supabaseDatabase(env, `/teams?select=scrape_keywords&id=eq.${encodeURIComponent(activeMembership.team_id)}&limit=1`); return withCookies(json({ keywords: Array.isArray(teams[0]?.scrape_keywords) ? teams[0].scrape_keywords : [] }), session.cookies); }
+        if (!['owner', 'admin'].includes(activeMembership?.role)) return json({ error: "Only workspace owners and admins can update scrape keywords." }, 403);
+        const keywords = scrapeKeywordsPayload(await payload(request)); if (!keywords) return json({ error: "Provide up to 100 unique keywords." }, 400);
+        await supabaseDatabase(env, `/teams?id=eq.${encodeURIComponent(activeMembership.team_id)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ scrape_keywords: keywords }) });
+        return withCookies(json({ keywords }), session.cookies);
       }
 
       if (path === "/__directory-admin/stages" && request.method === "PUT") {

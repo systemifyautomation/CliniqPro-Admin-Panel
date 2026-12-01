@@ -17,6 +17,9 @@ export default function SettingsPanel({ avatar, onUpload, stages, onSaveStages, 
   const [clientSettings, setClientSettings] = useState(defaultClientSettings);
   const [savedClientSettings, setSavedClientSettings] = useState(defaultClientSettings);
   const [clientSettingsState, setClientSettingsState] = useState("");
+  const [scrapeKeywords, setScrapeKeywords] = useState([]);
+  const [scrapeKeywordInput, setScrapeKeywordInput] = useState("");
+  const [scrapeKeywordState, setScrapeKeywordState] = useState("");
 
   useEffect(() => setDraft(stages), [stages]);
   useEffect(() => {
@@ -46,6 +49,7 @@ export default function SettingsPanel({ avatar, onUpload, stages, onSaveStages, 
       setSavedClientSettings(next);
     }).catch((error) => setClientSettingsState(error.message || "Could not load Client settings."));
   }, []);
+  useEffect(() => { fetch("/__directory-admin/scrape-keywords", { headers: { Accept: "application/json" }, cache: "no-store" }).then(async (response) => { const body = await response.json(); if (!response.ok) throw new Error(body.error); return body.keywords; }).then(setScrapeKeywords).catch((error) => setScrapeKeywordState(error.message || "Could not load scrape keywords.")); }, []);
 
   const updateStage = (id, name) => setDraft((current) => current.map((stage) => stage.id === id ? { ...stage, name } : stage));
   const removeStage = (id) => setDraft((current) => current.filter((stage) => stage.id !== id));
@@ -82,6 +86,8 @@ export default function SettingsPanel({ avatar, onUpload, stages, onSaveStages, 
       setClientSettingsState(error.message || "Could not save Client settings.");
     }
   }
+  function addScrapeKeyword() { const next = scrapeKeywordInput.trim(); if (next) setScrapeKeywords((current) => [...current, { keyword: next, description: "" }]); setScrapeKeywordInput(""); }
+  async function saveScrapeKeywords() { setScrapeKeywordState(""); try { const response = await fetch("/__directory-admin/scrape-keywords", { method: "PUT", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ keywords: scrapeKeywords }) }); const body = await response.json(); if (!response.ok) throw new Error(body.error); setScrapeKeywords(body.keywords); setScrapeKeywordState("Keyword suggestions saved."); } catch (error) { setScrapeKeywordState(error.message || "Could not save scrape keywords."); } }
 
   async function addStage() {
     setStageState("");
@@ -127,6 +133,11 @@ export default function SettingsPanel({ avatar, onUpload, stages, onSaveStages, 
     <section className="settings-section">
       <h2>Profile image</h2>
       <div className="settings-avatar-row"><div className="settings-avatar">{avatar ? <img src={avatar} alt="Your profile"/> : "CP"}</div><div><p>Use a PNG, JPEG, or WebP image up to 2 MB.</p><SecondaryTextButton type="button" onClick={() => input.current?.click()}>Upload image</SecondaryTextButton><input ref={input} className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => onUpload(event.target.files?.[0])}/></div></div>
+    </section>
+    <section className="settings-section">
+      <h2>Scrape keyword suggestions</h2><p>Save approved search terms to select them on the Scrapes page. You can still type a one-off keyword manually.</p>
+      <div className="client-stage-list">{scrapeKeywords.map((item, index) => <div key={`${item.keyword}-${index}`}><input value={item.keyword || item.specialty || ""} onChange={(event) => setScrapeKeywords((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, keyword: event.target.value } : entry))} placeholder="Keyword or specialty"/><input value={item.description || item.definition || ""} onChange={(event) => setScrapeKeywords((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, description: event.target.value } : entry))} placeholder="Optional description"/><SecondaryTextButton type="button" onClick={() => setScrapeKeywords((current) => current.filter((_, entryIndex) => entryIndex !== index))}>Remove</SecondaryTextButton></div>)}</div>
+      <div className="settings-actions"><input value={scrapeKeywordInput} onChange={(event) => setScrapeKeywordInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addScrapeKeyword(); } }} placeholder="Add approved keyword"/><SecondaryTextButton type="button" onClick={addScrapeKeyword}>Add keyword</SecondaryTextButton><PrimaryTextButton type="button" onClick={saveScrapeKeywords}>Save keywords</PrimaryTextButton></div>{scrapeKeywordState && <p className="settings-status" role="status">{scrapeKeywordState}</p>}
     </section>
     <section className="settings-section">
       <h2>Prospect stages</h2>
