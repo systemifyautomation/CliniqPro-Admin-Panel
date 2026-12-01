@@ -234,8 +234,9 @@ function scrapeRequestPayload(body) {
   const city = typeof body?.city === "string" ? body.city.trim().slice(0, 120) : "";
   const rawKeywords = Array.isArray(body?.keywords) ? body.keywords : [];
   const keywords = [...new Set(rawKeywords.map((keyword) => typeof keyword === "string" ? keyword.trim().slice(0, 100) : "").filter(Boolean))];
-  if (!country || !city || !keywords.length || keywords.length > 20) return null;
-  return { country, city, keywords };
+  const maxPlaces = Number(body?.max_places);
+  if (!country || !city || !keywords.length || keywords.length > 20 || !Number.isInteger(maxPlaces) || maxPlaces < 1 || maxPlaces > 1000) return null;
+  return { country, city, keywords, max_places: maxPlaces };
 }
 function scrapeWebhookHeaders(env) {
   const secret = env.N8N_WEBHOOK_SECRET?.trim();
@@ -243,12 +244,9 @@ function scrapeWebhookHeaders(env) {
   return {
     "Content-Type": "application/json",
     Accept: "application/json",
-    // n8n header authentication can be configured with either a named
-    // header or a Bearer token. Send the configured server-only secret in
-    // both forms; it is never exposed to the browser.
-    Authorization: `Bearer ${secret}`,
-    "X-N8N-Webhook-Secret": secret,
-    "X-scrapingma-Webhook-Secret": secret,
+    // This must match the Header Auth credential configured on the n8n
+    // webhook. The secret remains server-only and is never sent to browsers.
+    "x-cliniqpro-webhook-secret": secret,
   };
 }
 function claimScrapeRequestCooldown(teamId, profileId) {
@@ -267,7 +265,7 @@ async function createScrapeRequest(env, input, teamId, profileId) {
   const rows = await supabaseDatabase(env, "/scrape_requests", {
     method: "POST",
     headers: { Prefer: "return=representation" },
-    body: JSON.stringify({ team_id: teamId, requested_by: profileId, country: input.country, city: input.city, keywords: input.keywords, status: "launched" }),
+    body: JSON.stringify({ team_id: teamId, requested_by: profileId, country: input.country, city: input.city, keywords: input.keywords, max_places: input.max_places, status: "launched" }),
   });
   if (!rows?.[0]?.id) throw new Error("Could not create the scrape activity.");
   return rows[0];
@@ -606,7 +604,7 @@ export default {
       if (path === "/__directory-admin/scrapes/create" && request.method === "POST") {
         if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
         const input = scrapeRequestPayload(await payload(request));
-        if (!input) return json({ error: "Choose a country, city, and between 1 and 20 keywords." }, 400);
+        if (!input) return json({ error: "Choose a country, city, 1–20 keywords, and a maximum from 1 to 1,000 places." }, 400);
         const memberships = await ensureWorkspace(env, session.user);
         const profile = await profileFor(env, session.user.id);
         const activeMembership = memberships.find((membership) => membership.team_id === profile?.active_team_id) || memberships[0];

@@ -11,6 +11,7 @@ request should use this JSON shape:
   "country": "Morocco",
   "city": "Tangier",
   "keywords": ["dentist", "orthodontist"],
+  "max_places": 1000,
   "team_id": "<active team UUID>",
   "profile_id": "<authenticated profile UUID>",
   "scrape_request_id": "<app-created scrape request UUID>"
