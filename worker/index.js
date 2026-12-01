@@ -325,6 +325,13 @@ async function recentScrapeProspects(env, teamId, profileId, scrapeRequestId) {
   const prospects = await response.json().catch(() => []); if (!response.ok) throw new Error("Could not check scrape results from Supabase.");
   return { prospects: Array.isArray(prospects) ? prospects : [] };
 }
+async function scrapeHistory(env, teamId, profileId) {
+  const params = new URLSearchParams({ select: "id,country,city,keywords,max_places,status,created_at", team_id: `eq.${teamId}`, requested_by: `eq.${profileId}`, order: "created_at.desc", limit: "25" });
+  const url = env.SUPABASE_URL?.trim().replace(/\/$/, ""); const key = env.SUPABASE_SECRET_KEY?.trim(); if (!url || !key) throw new Error("Scrape history is temporarily unavailable.");
+  const response = await fetch(`${url}/rest/v1/scrape_requests?${params}`, { headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: "application/json" } });
+  const requests = await response.json().catch(() => []); if (!response.ok) throw new Error("Could not load scrape history from Supabase.");
+  return { requests: Array.isArray(requests) ? requests : [] };
+}
 
 export default {
   async fetch(request, env) {
@@ -564,6 +571,22 @@ export default {
         return withCookies(json({ ok: true, stageStates, clientId }), session.cookies);
       }
 
+      if (path === "/__directory-admin/prospect-workflows/notes" && request.method === "POST") {
+        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+        const { prospectId, note } = await payload(request);
+        if (typeof prospectId !== "string" || !/^[0-9a-f-]{36}$/i.test(prospectId) || typeof note !== "string" || !note.trim() || note.trim().length > 5000) return json({ error: "Provide a prospect and a note up to 5,000 characters." }, 400);
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
+        const prospects = await supabaseDatabase(env, `/${prospectTable(env)}?select=id&id=eq.${encodeURIComponent(prospectId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`);
+        if (!prospects.length) return json({ error: "Prospect not found in the active workspace." }, 404);
+        const workflows = await supabaseDatabase(env, `/prospect_workflows?select=notes&prospect_id=eq.${encodeURIComponent(prospectId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`);
+        const existingNotes = Array.isArray(workflows[0]?.notes) ? workflows[0].notes : typeof workflows[0]?.notes === "string" && workflows[0].notes.trim() ? [{ id: "legacy-note", text: workflows[0].notes.trim() }] : [];
+        const notes = [...existingNotes, { id: crypto.randomUUID(), text: note.trim(), created_at: new Date().toISOString(), created_by: session.user.id }];
+        await supabaseDatabase(env, "/prospect_workflows?on_conflict=prospect_id", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ prospect_id: prospectId, team_id: activeTeamId, notes, ...(workflows[0] ? {} : { created_by: session.user.id }), updated_by: session.user.id }) });
+        return withCookies(json({ notes }), session.cookies);
+      }
+
       if (path === "/__directory-admin/teams" && request.method === "GET") {
         await acceptPendingInvitations(env, session.user);
         const memberships = await ensureWorkspace(env, session.user);
@@ -645,6 +668,14 @@ export default {
         const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
         if (!activeTeamId) return withCookies(json({ prospects: [] }), session.cookies);
         return withCookies(json(await recentScrapeProspects(env, activeTeamId, session.user.id, url.searchParams.get("requestId"))), session.cookies);
+      }
+
+      if (path === "/__directory-admin/scrapes/history" && request.method === "GET") {
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some((membership) => membership.team_id === profile?.active_team_id) ? profile.active_team_id : memberships[0]?.team_id;
+        if (!activeTeamId) return withCookies(json({ requests: [] }), session.cookies);
+        return withCookies(json(await scrapeHistory(env, activeTeamId, session.user.id)), session.cookies);
       }
 
       return json({ error: "Not found." }, 404);
