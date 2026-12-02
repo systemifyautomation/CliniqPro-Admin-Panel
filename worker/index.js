@@ -435,16 +435,27 @@ function editableChanges(resource, changes) {
   if (!changes || typeof changes !== "object" || Array.isArray(changes))
     return null;
   const entries = Object.entries(changes);
+  const protectedProspectFields = new Set([
+    "id", "team_id", "created_by", "updated_by", "created_at", "updated_at",
+    "scrape_request_id", "prospect_workflows",
+  ]);
   if (
     !entries.length ||
     entries.some(
       ([field, value]) =>
-        !editableResources[resource]?.fields.has(field) ||
+        (resource === "prospects"
+          ? protectedProspectFields.has(field) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(field)
+          : !editableResources[resource]?.fields.has(field)) ||
         (value !== null &&
           typeof value !== "string" &&
-          typeof value !== "number"),
+          typeof value !== "number" &&
+          (resource !== "prospects" ||
+            (typeof value !== "boolean" &&
+              (typeof value !== "object" || value === null)))),
     )
   )
+    return null;
+  if (resource === "prospects" && JSON.stringify(changes).length > 100000)
     return null;
   const normalized = Object.fromEntries(
     entries.map(([field, value]) => [
@@ -1789,6 +1800,48 @@ export default {
           json({ ok: true, stageStates, clientId }),
           session.cookies,
         );
+      }
+
+      if (
+        path === "/__directory-admin/prospect-workflows/notes" &&
+        ["PATCH", "DELETE"].includes(request.method)
+      ) {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
+        const { prospectId, noteId, note } = await payload(request);
+        if (
+          typeof prospectId !== "string" ||
+          !/^[0-9a-f-]{36}$/i.test(prospectId) ||
+          typeof noteId !== "string" ||
+          !noteId.trim() ||
+          noteId.length > 120 ||
+          (request.method === "PATCH" &&
+            (typeof note !== "string" || !note.trim() || note.trim().length > 5000))
+        )
+          return json({ error: "Provide a valid prospect note." }, 400);
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        ) ? profile.active_team_id : memberships[0]?.team_id;
+        const workflows = await supabaseDatabase(
+          env,
+          `/prospect_workflows?select=notes&prospect_id=eq.${encodeURIComponent(prospectId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`,
+        );
+        if (!workflows.length)
+          return json({ error: "Prospect notes were not found." }, 404);
+        const notes = Array.isArray(workflows[0].notes) ? workflows[0].notes : [];
+        const noteIndex = notes.findIndex((entry) => entry?.id === noteId);
+        if (noteIndex < 0) return json({ error: "Note not found." }, 404);
+        const nextNotes = request.method === "PATCH"
+          ? notes.map((entry, index) => index === noteIndex ? { ...entry, text: note.trim(), updated_at: new Date().toISOString() } : entry)
+          : notes.filter((_, index) => index !== noteIndex);
+        await supabaseDatabase(
+          env,
+          `/prospect_workflows?prospect_id=eq.${encodeURIComponent(prospectId)}&team_id=eq.${encodeURIComponent(activeTeamId)}`,
+          { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ notes: nextNotes, updated_by: session.user.id }) },
+        );
+        return withCookies(json({ notes: nextNotes }), session.cookies);
       }
 
       if (

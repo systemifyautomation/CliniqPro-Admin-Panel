@@ -92,6 +92,7 @@ function ProspectActionIcon({ name }) {
     maps: <><path d="M12 21s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12Z" /><circle cx="12" cy="9" r="2.25" /></>,
     external: <><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" /></>,
     notes: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h4" /></>,
+    edit: <><path d="m4 20 4.2-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20Z" /><path d="m13.8 7.2 3 3" /></>,
     pause: <><path d="M8 5v14M16 5v14" /></>,
     resume: <path d="m9 6 8 6-8 6Z" />,
     delete: <><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5" /></>,
@@ -265,11 +266,24 @@ function ProspectNotesDrawer({
   draft,
   onDraftChange,
   onAdd,
+  onEdit,
+  onDelete,
   onClose,
   saving,
   status,
 }) {
   const notes = Array.isArray(prospect?.notes) ? prospect.notes : [];
+  const [editingNoteId, setEditingNoteId] = useState("");
+  const [editingText, setEditingText] = useState("");
+  const noteIdFor = (note, index) => note?.id || `note-${index}`;
+  const startEditing = (note, index) => {
+    setEditingNoteId(noteIdFor(note, index));
+    setEditingText(typeof note === "string" ? note : note?.text || "");
+  };
+  const cancelEditing = () => {
+    setEditingNoteId("");
+    setEditingText("");
+  };
   return (
     <>
       <button
@@ -299,12 +313,21 @@ function ProspectNotesDrawer({
               <article
                 key={note?.id || `${note?.created_at || "note"}-${index}`}
               >
-                <p>{typeof note === "string" ? note : note?.text}</p>
+                {editingNoteId === noteIdFor(note, index) ? (
+                  <form className="prospect-note-edit-form" onSubmit={(event) => {
+                    event.preventDefault();
+                    onEdit(noteIdFor(note, index), editingText, cancelEditing);
+                  }}>
+                    <textarea value={editingText} onChange={(event) => setEditingText(event.target.value)} maxLength="5000" rows="4" autoFocus />
+                    <div><SecondaryTextButton type="button" onClick={cancelEditing}>Cancel</SecondaryTextButton><PrimaryTextButton type="submit" disabled={saving || !editingText.trim()}>Save</PrimaryTextButton></div>
+                  </form>
+                ) : <p>{typeof note === "string" ? note : note?.text}</p>}
                 {note?.created_at && (
                   <time dateTime={note.created_at}>
                     {new Date(note.created_at).toLocaleString()}
                   </time>
                 )}
+                {editingNoteId !== noteIdFor(note, index) && <div className="prospect-note-actions"><button type="button" onClick={() => startEditing(note, index)}>Edit</button><button type="button" className="prospect-note-delete" onClick={() => onDelete(noteIdFor(note, index))}>Delete</button></div>}
               </article>
             ))
           ) : (
@@ -332,6 +355,34 @@ function ProspectNotesDrawer({
       </aside>
     </>
   );
+}
+const prospectSystemFields = new Set(["id", "team_id", "created_by", "updated_by", "created_at", "updated_at", "scrape_request_id", "prospect_workflows"]);
+function prospectFieldLabel(key) {
+  return key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+function editableProspectFields(prospect) {
+  return Object.entries(prospect?.raw || {}).filter(([key, fieldValue]) => !prospectSystemFields.has(key) && (fieldValue === null || ["string", "number", "boolean", "object"].includes(typeof fieldValue))).map(([key, fieldValue]) => ({ key, label: prospectFieldLabel(key), isJson: fieldValue !== null && typeof fieldValue === "object", isLong: /description|about|hours|services|languages|review|note/i.test(key), value: fieldValue !== null && typeof fieldValue === "object" ? JSON.stringify(fieldValue, null, 2) : String(fieldValue ?? "") }));
+}
+function ProspectEditDrawer({ open, prospect, onClose, onSave, saving, status }) {
+  const [fields, setFields] = useState(() => editableProspectFields(prospect));
+  const [changes, setChanges] = useState({});
+  const [formError, setFormError] = useState("");
+  useEffect(() => {
+    if (open) {
+      const nextFields = editableProspectFields(prospect);
+      setFields(nextFields);
+      setChanges(Object.fromEntries(nextFields.map((field) => [field.key, field.value])));
+      setFormError("");
+    }
+  }, [open, prospect]);
+  return <><button type="button" className={`prospect-notes-backdrop${open ? " is-open" : ""}`} aria-label="Close prospect editor" tabIndex={open ? 0 : -1} onClick={onClose} />
+    <aside className={`prospect-edit-drawer${open ? " is-open" : ""}`} aria-hidden={!open} aria-label="Edit prospect">
+      <header><div><span className="crm-kicker">EDIT PROSPECT</span><h2>{prospect?.name || "Prospect"}</h2></div><button className="prospect-edit-close" type="button" onClick={onClose} aria-label="Close prospect editor">×</button></header>
+      <form onSubmit={(event) => { event.preventDefault(); try { const parsed = Object.fromEntries(fields.map((field) => [field.key, field.isJson ? JSON.parse(changes[field.key] || "null") : changes[field.key]])); setFormError(""); onSave(parsed); } catch { setFormError("JSON fields must contain valid JSON before saving."); } }}>
+        <div className="prospect-edit-fields">{fields.map((field) => <label className={field.isLong || field.isJson ? "prospect-edit-full-width" : ""} key={field.key}>{field.label}{field.isLong || field.isJson ? <textarea value={changes[field.key] ?? ""} onChange={(event) => setChanges((current) => ({ ...current, [field.key]: event.target.value }))} rows={field.isJson ? 7 : 4} /> : <input value={changes[field.key] ?? ""} onChange={(event) => setChanges((current) => ({ ...current, [field.key]: event.target.value }))} />}</label>)}</div>
+        <footer><PrimaryTextButton type="submit" disabled={saving || !String(changes.title || "").trim()}>{saving ? "Saving…" : "Save changes"}</PrimaryTextButton>{(formError || status) && <p role="status">{formError || status}</p>}</footer>
+      </form>
+    </aside></>;
 }
 function IntakeLeadsPanel({ whatsappTemplate }) {
   const [leads, setLeads] = useState([]);
@@ -973,6 +1024,9 @@ export default function Workspace({ user, onSignOut }) {
   const [noteDraft, setNoteDraft] = useState("");
   const [noteState, setNoteState] = useState("");
   const [savingNote, setSavingNote] = useState(false);
+  const [prospectEditorOpen, setProspectEditorOpen] = useState(false);
+  const [savingProspect, setSavingProspect] = useState(false);
+  const [prospectEditState, setProspectEditState] = useState("");
   useEffect(() => {
     const onSettingsDirtyChange = (event) =>
       setSettingsDirty(Boolean(event.detail));
@@ -1475,6 +1529,57 @@ export default function Workspace({ user, onSignOut }) {
       setSavingNote(false);
     }
   }
+  async function updateProspectNote(noteId, note, onComplete) {
+    if (!selected || !note.trim() || savingNote) return;
+    setSavingNote(true);
+    setNoteState("");
+    try {
+      const response = await fetch("/__directory-admin/prospect-workflows/notes", {
+        method: "PATCH", headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ prospectId: selected.id, noteId, note }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error);
+      setItems((current) => current.map((item) => item.id === selected.id ? { ...item, notes: body.notes } : item));
+      onComplete?.();
+    } catch (error) { setNoteState(error.message || "Could not update the note."); }
+    finally { setSavingNote(false); }
+  }
+  async function deleteProspectNote(noteId) {
+    if (!selected || savingNote || !window.confirm("Delete this note?")) return;
+    setSavingNote(true);
+    setNoteState("");
+    try {
+      const response = await fetch("/__directory-admin/prospect-workflows/notes", {
+        method: "DELETE", headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ prospectId: selected.id, noteId }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error);
+      setItems((current) => current.map((item) => item.id === selected.id ? { ...item, notes: body.notes } : item));
+    } catch (error) { setNoteState(error.message || "Could not delete the note."); }
+    finally { setSavingNote(false); }
+  }
+  async function updateProspect(changes) {
+    if (!selected || savingProspect) return;
+    setSavingProspect(true);
+    setProspectEditState("");
+    try {
+      const response = await fetch(`/__directory-admin/prospects/${encodeURIComponent(selected.id)}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ changes }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error);
+      setItems((current) => current.map((item) => item.id === selected.id ? {
+        ...item, raw: { ...item.raw, ...changes }, name: changes.title || item.name,
+        city: changes.city || item.city, specialty: changes.categoryName || item.specialty,
+      } : item));
+      setProspectEditorOpen(false);
+      setMessage("Prospect updated.");
+    } catch (error) { setProspectEditState(error.message || "Could not update this prospect."); }
+    finally { setSavingProspect(false); }
+  }
   async function importProspects(records) {
     const response = await fetch("/__directory-admin/places/import", {
       method: "POST",
@@ -1703,6 +1808,14 @@ export default function Workspace({ user, onSignOut }) {
                       {selected.specialty} · {selected.city}
                     </p>
                     <div className="crm-map-actions">
+                    <ProspectIconAction
+                      name="edit"
+                      label="Edit prospect"
+                      onClick={() => {
+                        setProspectEditState("");
+                        setProspectEditorOpen(true);
+                      }}
+                    />
                     {value(selected.raw, [
                       "google_maps_url",
                       "url_maps",
@@ -1791,9 +1904,19 @@ export default function Workspace({ user, onSignOut }) {
                     draft={noteDraft}
                     onDraftChange={setNoteDraft}
                     onAdd={addProspectNote}
+                    onEdit={updateProspectNote}
+                    onDelete={deleteProspectNote}
                     onClose={() => setNotesOpen(false)}
                     saving={savingNote}
                     status={noteState}
+                  />
+                  <ProspectEditDrawer
+                    open={prospectEditorOpen}
+                    prospect={selected}
+                    onClose={() => setProspectEditorOpen(false)}
+                    onSave={updateProspect}
+                    saving={savingProspect}
+                    status={prospectEditState}
                   />
                 </>
               ) : (
