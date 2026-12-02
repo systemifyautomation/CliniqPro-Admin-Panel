@@ -439,12 +439,19 @@ function editableChanges(resource, changes) {
     "id", "team_id", "created_by", "updated_by", "created_at", "updated_at",
     "scrape_request_id", "prospect_workflows",
   ]);
+  const readOnlyProspectFields = new Set([
+    "reviews", "images", "imageurls", "photos", "location", "profileid",
+    "permanentlyclosed", "temporarilyclosed", "placeid",
+  ]);
+  const normalizedProspectField = (field) =>
+    String(field).replace(/[^a-z0-9]/gi, "").toLowerCase();
   if (
     !entries.length ||
     entries.some(
       ([field, value]) =>
         (resource === "prospects"
           ? protectedProspectFields.has(field) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(field)
+            || readOnlyProspectFields.has(normalizedProspectField(field))
           : !editableResources[resource]?.fields.has(field)) ||
         (value !== null &&
           typeof value !== "string" &&
