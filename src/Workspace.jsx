@@ -5,6 +5,7 @@ import NavigationIcon from "./components/NavigationIcon";
 import SettingsPanel from "./components/SettingsPanel";
 import TemplatePanel from "./components/TemplatePanel";
 import ImportRecordsPanel from "./components/ImportRecordsPanel";
+import RoutePlannerPanel from "./components/RoutePlannerPanel";
 import { scrapeCountries, scrapeLocations } from "./data/scrapeLocations";
 const defaultStageNames = [
   "To contact",
@@ -60,6 +61,7 @@ const navigation = [
   { id: "leads", label: "Leads", path: "/leads", icon: "leads" },
   { id: "clients", label: "Clients", path: "/clients", icon: "clients" },
   { id: "scrapes", label: "Scrapes", path: "/scrapes", icon: "scrapes" },
+  { id: "routes", label: "Route planner", path: "/routes", icon: "routes" },
   {
     id: "email",
     label: "Email templates",
@@ -919,7 +921,7 @@ function ScrapePanel() {
     </section>
   );
 }
-function Panel({ section, practices, whatsappTemplate }) {
+function Panel({ section, practices, whatsappTemplate, stages }) {
   if (section === "leads")
     return <IntakeLeadsPanel whatsappTemplate={whatsappTemplate} />;
   if (section === "clients")
@@ -934,6 +936,7 @@ function Panel({ section, practices, whatsappTemplate }) {
       </section>
     );
   if (section === "scrapes") return <ScrapePanel />;
+  if (section === "routes") return <RoutePlannerPanel stages={stages} />;
   return <TemplatePanel section={section} />;
 }
 export default function Workspace({ user, onSignOut }) {
@@ -1880,6 +1883,7 @@ export default function Workspace({ user, onSignOut }) {
             section={section}
             practices={items}
             whatsappTemplate={whatsappTemplate}
+            stages={stages}
           />
         ) : (
           <>
