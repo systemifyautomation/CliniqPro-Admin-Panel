@@ -153,6 +153,9 @@ function normalize(place, index, stages) {
       ? [{ id: "legacy-note", text: workflow.notes.trim() }]
       : [];
   const isPaused = workflow?.is_paused === true;
+  const profileDeletionRequest = Array.isArray(place.cliniqpro_profile_deletion_requests)
+    ? place.cliniqpro_profile_deletion_requests[0]
+    : place.cliniqpro_profile_deletion_requests;
   const activeStage = stages.find((stage) => stageStates[stage.id] === true);
   return {
     raw: place,
@@ -166,6 +169,7 @@ function normalize(place, index, stages) {
     ),
     stageStates,
     notes: savedNotes,
+    cliniqproProfileDeletionStatus: profileDeletionRequest?.status || "",
     isPaused,
     status: isPaused ? "Paused" : activeStage?.name || stages[0]?.name || "To contact",
   };
@@ -1033,6 +1037,7 @@ export default function Workspace({ user, onSignOut }) {
   const [prospectEditorOpen, setProspectEditorOpen] = useState(false);
   const [savingProspect, setSavingProspect] = useState(false);
   const [prospectEditState, setProspectEditState] = useState("");
+  const [requestingCliniqproDeletion, setRequestingCliniqproDeletion] = useState(false);
   useEffect(() => {
     const onSettingsDirtyChange = (event) =>
       setSettingsDirty(Boolean(event.detail));
@@ -1586,6 +1591,21 @@ export default function Workspace({ user, onSignOut }) {
     } catch (error) { setProspectEditState(error.message || "Could not update this prospect."); }
     finally { setSavingProspect(false); }
   }
+  async function requestCliniqproProfileDeletion() {
+    if (!selected || requestingCliniqproDeletion || !window.confirm(`Request deletion of ${selected.name}'s CliniqPro profile? The prospect record will be kept.`)) return;
+    setRequestingCliniqproDeletion(true);
+    try {
+      const response = await fetch("/__directory-admin/cliniqpro-profile-deletion-requests", {
+        method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ prospectId: selected.id }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error);
+      setItems((current) => current.map((item) => item.id === selected.id ? { ...item, cliniqproProfileDeletionStatus: body.request.status } : item));
+      setMessage(body.existing ? "CliniqPro profile deletion was already requested." : "CliniqPro profile deletion requested.");
+    } catch (error) { setMessage(error.message || "Could not request CliniqPro profile deletion."); }
+    finally { setRequestingCliniqproDeletion(false); }
+  }
   async function importProspects(records) {
     const response = await fetch("/__directory-admin/places/import", {
       method: "POST",
@@ -1881,6 +1901,20 @@ export default function Workspace({ user, onSignOut }) {
                     >
                       {selected.isPaused ? "Resume prospect" : "Pause prospect"}
                     </SecondaryTextButton>
+                    {webUrl(value(selected.raw, ["cliniqpro_url"])) && (
+                      <SecondaryTextButton
+                        className="cliniqpro-profile-delete-action"
+                        type="button"
+                        disabled={requestingCliniqproDeletion || Boolean(selected.cliniqproProfileDeletionStatus)}
+                        onClick={requestCliniqproProfileDeletion}
+                      >
+                        {selected.cliniqproProfileDeletionStatus
+                          ? "CliniqPro deletion requested"
+                          : requestingCliniqproDeletion
+                            ? "Requesting…"
+                            : "Delete CliniqPro profile"}
+                      </SecondaryTextButton>
+                    )}
                     <SecondaryTextButton
                       className="prospect-delete-action"
                       onClick={deleteProspect}

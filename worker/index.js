@@ -775,7 +775,7 @@ async function supabasePractices(env, requestUrl, teamId) {
     100,
   );
   const params = new URLSearchParams({
-    select: "*,prospect_workflows(stage_states,notes,is_paused,paused_at)",
+    select: "*,prospect_workflows(stage_states,notes,is_paused,paused_at),cliniqpro_profile_deletion_requests(status)",
     order: "title.asc",
     limit: String(pageSize),
     offset: String(prospectId ? 0 : (page - 1) * pageSize),
@@ -836,7 +836,7 @@ async function supabasePractices(env, requestUrl, teamId) {
       throw new Error("The stage filter is invalid.");
     params.set(
       "select",
-      "*,prospect_workflows!inner(stage_states,notes,is_paused,paused_at)",
+      "*,prospect_workflows!inner(stage_states,notes,is_paused,paused_at),cliniqpro_profile_deletion_requests(status)",
     );
     params.set("prospect_workflows.stage_states", `cs.{\"${stageId}\":true}`);
   }
@@ -1705,6 +1705,47 @@ export default {
           }),
           session.cookies,
         );
+      }
+
+      if (
+        path === "/__directory-admin/cliniqpro-profile-deletion-requests" &&
+        request.method === "POST"
+      ) {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
+        const { prospectId } = await payload(request);
+        if (
+          typeof prospectId !== "string" ||
+          !/^[0-9a-f-]{36}$/i.test(prospectId)
+        ) return json({ error: "Provide a valid prospect." }, 400);
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        ) ? profile.active_team_id : memberships[0]?.team_id;
+        const prospects = await supabaseDatabase(
+          env,
+          `/${prospectTable(env)}?select=id,cliniqpro_url&id=eq.${encodeURIComponent(prospectId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`,
+        );
+        const cliniqproUrl = prospects[0]?.cliniqpro_url;
+        if (typeof cliniqproUrl !== "string" || !cliniqproUrl.trim())
+          return json({ error: "This prospect does not have a CliniqPro profile URL." }, 400);
+        const existing = await supabaseDatabase(
+          env,
+          `/cliniqpro_profile_deletion_requests?select=id,status&prospect_id=eq.${encodeURIComponent(prospectId)}&team_id=eq.${encodeURIComponent(activeTeamId)}&limit=1`,
+        );
+        if (existing.length)
+          return withCookies(json({ request: existing[0], existing: true }), session.cookies);
+        const requests = await supabaseDatabase(
+          env,
+          "/cliniqpro_profile_deletion_requests",
+          {
+            method: "POST",
+            headers: { Prefer: "return=representation" },
+            body: JSON.stringify({ prospect_id: prospectId, team_id: activeTeamId, cliniqpro_url: cliniqproUrl.trim(), requested_by: session.user.id }),
+          },
+        );
+        return withCookies(json({ request: requests[0], existing: false }), session.cookies);
       }
 
       if (
