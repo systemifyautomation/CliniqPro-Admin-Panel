@@ -456,3 +456,6 @@
 
 /* Labels communicate hierarchy; entered values should remain easy to read. */
 .app-shell input:not([type]), .app-shell input[type="text"], .app-shell input[type="email"], .app-shell input[type="password"], .app-shell input[type="number"], .app-shell input[type="search"], .app-shell input[type="tel"], .app-shell input[type="url"], .app-shell textarea, .app-shell select, .auth-page input:not([type]), .auth-page input[type="text"], .auth-page input[type="email"], .auth-page input[type="password"], .auth-page input[type="number"], .auth-page input[type="search"], .auth-page input[type="tel"], .auth-page input[type="url"] { font-weight: 400; }
+
+/* Destructive prospect actions never inherit the standard green hover state. */
+.app-shell .prospect-delete-action:hover, .app-shell .cliniqpro-profile-delete-action:hover:not(:disabled) { border-color: #b42318 !important; background: #fff4f2 !important; color: #b42318 !important; }
