@@ -264,6 +264,30 @@ function StageProgress({ stages, stageStates }) {
     </div>
   );
 }
+function StagePicker({ stages, stageStates, onChange, disabled = false }) {
+  if (!stages.length) return null;
+  return (
+    <fieldset className="crm-stage-picker" disabled={disabled}>
+      <legend>Pipeline stage</legend>
+      <div>
+        {stages.map((stage) => {
+          const selected = stageStates[stage.id] === true;
+          return (
+            <button
+              type="button"
+              className={selected ? "selected" : ""}
+              aria-pressed={selected}
+              key={stage.id}
+              onClick={() => onChange(stage.id, !selected)}
+            >
+              {stage.name}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
 function ProspectNotesDrawer({
   open,
   prospect,
@@ -331,7 +355,24 @@ function ProspectNotesDrawer({
                     {new Date(note.created_at).toLocaleString()}
                   </time>
                 )}
-                {editingNoteId !== noteIdFor(note, index) && <div className="prospect-note-actions"><button type="button" onClick={() => startEditing(note, index)}>Edit</button><button type="button" className="prospect-note-delete" onClick={() => onDelete(noteIdFor(note, index))}>Delete</button></div>}
+                {editingNoteId !== noteIdFor(note, index) && (
+                  <div className="prospect-note-actions">
+                    <SecondaryTextButton
+                      type="button"
+                      className="prospect-note-action"
+                      onClick={() => startEditing(note, index)}
+                    >
+                      Edit
+                    </SecondaryTextButton>
+                    <SecondaryTextButton
+                      type="button"
+                      className="prospect-note-action prospect-note-delete"
+                      onClick={() => onDelete(noteIdFor(note, index))}
+                    >
+                      Delete
+                    </SecondaryTextButton>
+                  </div>
+                )}
               </article>
             ))
           ) : (
@@ -1034,6 +1075,7 @@ export default function Workspace({ user, onSignOut }) {
   const [noteDraft, setNoteDraft] = useState("");
   const [noteState, setNoteState] = useState("");
   const [savingNote, setSavingNote] = useState(false);
+  const [savingStage, setSavingStage] = useState(false);
   const [prospectEditorOpen, setProspectEditorOpen] = useState(false);
   const [savingProspect, setSavingProspect] = useState(false);
   const [prospectEditState, setProspectEditState] = useState("");
@@ -1416,36 +1458,40 @@ export default function Workspace({ user, onSignOut }) {
     localStorage.setItem(stagesKey, JSON.stringify(body.stages));
   }
   async function setStageCompletion(stageId, completed) {
-    if (!selected) return;
-    const response = await fetch(
-      "/__directory-admin/prospect-workflows/stage",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
+    if (!selected || savingStage) return;
+    setSavingStage(true);
+    try {
+      const response = await fetch(
+        "/__directory-admin/prospect-workflows/stage",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ prospectId: selected.id, stageId, completed }),
         },
-        body: JSON.stringify({ prospectId: selected.id, stageId, completed }),
-      },
-    );
-    const body = await response.json();
-    if (!response.ok) {
-      setMessage(body.error || "Could not update this stage.");
-      return;
+      );
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error);
+      setItems((current) =>
+        current.map((item) =>
+          item.id === selected.id
+            ? {
+                ...item,
+                stageStates: body.stageStates,
+                status:
+                  stages.find((stage) => body.stageStates[stage.id] === true)
+                    ?.name || "Not started",
+              }
+            : item,
+        ),
+      );
+    } catch (error) {
+      setMessage(error.message || "Could not update this stage.");
+    } finally {
+      setSavingStage(false);
     }
-    setItems((current) =>
-      current.map((item) =>
-        item.id === selected.id
-          ? {
-              ...item,
-              stageStates: body.stageStates,
-              status:
-                stages.find((stage) => body.stageStates[stage.id] === true)
-                  ?.name || "Not started",
-            }
-          : item,
-      ),
-    );
   }
   async function setProspectPaused(paused) {
     if (!selected) return;
@@ -1875,6 +1921,18 @@ export default function Workspace({ user, onSignOut }) {
                     )}
                     </div>
                   </div>
+                  <section className="crm-prospect-stage" aria-label="Prospect pipeline stage">
+                    <div className="crm-prospect-stage-summary">
+                      <span>Progress</span>
+                      <StageProgress stages={stages} stageStates={selected.stageStates} />
+                    </div>
+                    <StagePicker
+                      stages={stages}
+                      stageStates={selected.stageStates}
+                      onChange={setStageCompletion}
+                      disabled={savingStage}
+                    />
+                  </section>
                   <div className="crm-detail-actions">
                     {webUrl(value(selected.raw, ["website"])) && (
                       <SecondaryTextButton
