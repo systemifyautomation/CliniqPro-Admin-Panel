@@ -1,5 +1,5 @@
 export const scrapeLocations = {
-  Morocco: ["Agadir", "Casablanca", "Fes", "Kenitra", "Marrakesh", "Meknes", "Oujda", "Rabat", "Sale", "Tangier", "Tetouan"],
+  Maroc: ["Agadir", "Casablanca", "Fès", "Kénitra", "Marrakech", "Meknès", "Oujda", "Rabat", "Salé", "Tanger", "Tétouan"],
   Austria: ["Graz", "Innsbruck", "Linz", "Salzburg", "Vienna"],
   Belgium: ["Antwerp", "Bruges", "Brussels", "Ghent", "Liege"],
   Denmark: ["Aalborg", "Aarhus", "Copenhagen", "Odense"],
