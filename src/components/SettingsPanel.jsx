@@ -12,6 +12,7 @@ export default function SettingsPanel({ avatar, onUpload, stages, onSaveStages, 
   const [role, setRole] = useState("member");
   const [inviteState, setInviteState] = useState("");
   const [stageState, setStageState] = useState("");
+  const [savingStages, setSavingStages] = useState(false);
   const [draggingId, setDraggingId] = useState("");
   const [dragOverId, setDragOverId] = useState("");
   const [clientSettings, setClientSettings] = useState(defaultClientSettings);
@@ -102,6 +103,20 @@ export default function SettingsPanel({ avatar, onUpload, stages, onSaveStages, 
     }
   }
 
+  async function saveStages() {
+    setStageState("");
+    setSavingStages(true);
+    try {
+      const savedStages = await onSaveStages(draft);
+      if (Array.isArray(savedStages)) setDraft(savedStages);
+      setStageState("Prospect stages saved successfully.");
+    } catch (error) {
+      setStageState(error.message || "Could not save prospect stages.");
+    } finally {
+      setSavingStages(false);
+    }
+  }
+
   async function switchWorkspace(teamId) {
     if (onSwitchTeam) return onSwitchTeam(teamId);
     const response = await fetch("/__directory-admin/teams/active", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ teamId }) });
@@ -154,7 +169,7 @@ export default function SettingsPanel({ avatar, onUpload, stages, onSaveStages, 
           </div>;
         })}
       </div>
-      <div className="settings-actions"><SecondaryTextButton type="button" onClick={addStage}>Add stage</SecondaryTextButton><PrimaryTextButton type="button" onClick={() => onSaveStages(draft)}>Save stages</PrimaryTextButton></div>
+      <div className="settings-actions"><SecondaryTextButton type="button" onClick={addStage} disabled={savingStages}>Add stage</SecondaryTextButton><PrimaryTextButton type="button" onClick={saveStages} disabled={savingStages}>{savingStages ? "Saving…" : "Save stages"}</PrimaryTextButton></div>
       {stageState && <p className="settings-status" role="status">{stageState}</p>}
     </section>
     <section className="settings-section">

@@ -156,7 +156,9 @@ function normalize(place, index, stages) {
   const profileDeletionRequest = Array.isArray(place.cliniqpro_profile_deletion_requests)
     ? place.cliniqpro_profile_deletion_requests[0]
     : place.cliniqpro_profile_deletion_requests;
-  const activeStage = stages.find((stage) => stageStates[stage.id] === true);
+  const activeStage = [...stages]
+    .reverse()
+    .find((stage) => stageStates[stage.id] === true);
   return {
     raw: place,
     id: value(place, ["id", "placeId", "place_id", "cid"], `place-${index}`),
@@ -242,18 +244,23 @@ function labelForKey(key) {
 }
 function StageProgress({ stages, stageStates }) {
   if (!stages.length) return null;
-  const completed = stages.filter((stage) => stageStates[stage.id] === true);
+  const currentStageIndex = stages.reduce(
+    (currentIndex, stage, index) =>
+      stageStates[stage.id] === true ? index : currentIndex,
+    -1,
+  );
+  const completed = currentStageIndex + 1;
   return (
     <div
       className="prospect-stage-progress"
-      aria-label={`${completed.length} of ${stages.length} stages completed`}
+      aria-label={`${completed} of ${stages.length} stages completed`}
       title={stages
-        .map((stage) => `${stage.name}: ${stageStates[stage.id] ? "complete" : "not complete"}`)
+        .map((stage, index) => `${stage.name}: ${index <= currentStageIndex ? "complete" : "not complete"}`)
         .join(" · ")}
     >
       {stages.map((stage, index) => (
         <span
-          className={stageStates[stage.id] ? "is-complete" : ""}
+          className={index <= currentStageIndex ? "is-complete" : ""}
           key={stage.id}
           aria-hidden="true"
         >
@@ -266,19 +273,24 @@ function StageProgress({ stages, stageStates }) {
 }
 function StagePicker({ stages, stageStates, onChange, disabled = false }) {
   if (!stages.length) return null;
+  const currentStageIndex = stages.reduce(
+    (currentIndex, stage, index) =>
+      stageStates[stage.id] === true ? index : currentIndex,
+    -1,
+  );
   return (
     <fieldset className="crm-stage-picker" disabled={disabled}>
       <legend>Pipeline stage</legend>
       <div>
-        {stages.map((stage) => {
-          const selected = stageStates[stage.id] === true;
+        {stages.map((stage, index) => {
+          const selected = index === currentStageIndex;
           return (
             <button
               type="button"
               className={selected ? "selected" : ""}
               aria-pressed={selected}
               key={stage.id}
-              onClick={() => onChange(stage.id, !selected)}
+              onClick={() => onChange(stage.id)}
             >
               {stage.name}
             </button>
@@ -1440,7 +1452,11 @@ export default function Workspace({ user, onSignOut }) {
             (item) => item.name.toLowerCase() === stage.name.toLowerCase(),
           ) === index,
       );
-    if (!next.length) return;
+    if (!next.length) {
+      const error = new Error("Add at least one prospect stage.");
+      setMessage(error.message);
+      throw error;
+    }
     const response = await fetch("/__directory-admin/stages", {
       method: "PUT",
       headers: {
@@ -1451,13 +1467,15 @@ export default function Workspace({ user, onSignOut }) {
     });
     const body = await response.json();
     if (!response.ok) {
-      setMessage(body.error || "Could not save stages.");
-      return;
+      const error = new Error(body.error || "Could not save stages.");
+      setMessage(error.message);
+      throw error;
     }
     setStages(body.stages);
     localStorage.setItem(stagesKey, JSON.stringify(body.stages));
+    return body.stages;
   }
-  async function setStageCompletion(stageId, completed) {
+  async function setStageCompletion(stageId) {
     if (!selected || savingStage) return;
     setSavingStage(true);
     try {
@@ -1469,7 +1487,7 @@ export default function Workspace({ user, onSignOut }) {
             "Content-Type": "application/json",
             Accept: "application/json",
           },
-          body: JSON.stringify({ prospectId: selected.id, stageId, completed }),
+          body: JSON.stringify({ prospectId: selected.id, stageId, completed: true }),
         },
       );
       const body = await response.json();
@@ -1481,7 +1499,9 @@ export default function Workspace({ user, onSignOut }) {
                 ...item,
                 stageStates: body.stageStates,
                 status:
-                  stages.find((stage) => body.stageStates[stage.id] === true)
+                  [...stages]
+                    .reverse()
+                    .find((stage) => body.stageStates[stage.id] === true)
                     ?.name || "Not started",
               }
             : item,
@@ -1517,7 +1537,7 @@ export default function Workspace({ user, onSignOut }) {
                 isPaused: body.isPaused,
                 status: body.isPaused
                   ? "Paused"
-                  : stages.find((stage) => item.stageStates[stage.id] === true)
+                  : [...stages].reverse().find((stage) => item.stageStates[stage.id] === true)
                     ?.name || "To contact",
               }
             : item,

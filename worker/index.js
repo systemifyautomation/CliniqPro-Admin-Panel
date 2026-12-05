@@ -1798,10 +1798,20 @@ export default {
           env,
           `/prospect_workflows?select=stage_states&prospect_id=eq.${encodeURIComponent(prospectId)}&limit=1`,
         );
-        const stageStates = {
-          ...(workflows[0]?.stage_states || {}),
-          [stageId]: completed,
-        };
+        const selectedStageIndex = stageDefinitions.findIndex(
+          (stage) => stage.id === stageId,
+        );
+        const stageStates = completed
+          ? Object.fromEntries(
+              stageDefinitions.map((stage, index) => [
+                stage.id,
+                index <= selectedStageIndex,
+              ]),
+            )
+          : {
+              ...(workflows[0]?.stage_states || {}),
+              [stageId]: false,
+            };
         await supabaseDatabase(
           env,
           "/prospect_workflows?on_conflict=prospect_id",
