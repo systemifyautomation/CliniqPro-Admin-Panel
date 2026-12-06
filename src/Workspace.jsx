@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import { PrimaryTextButton, SecondaryTextButton } from "./components/Buttons";
 import LoadingIndicator from "./components/LoadingIndicator";
 import NavigationIcon from "./components/NavigationIcon";
@@ -6,6 +7,7 @@ import SettingsPanel from "./components/SettingsPanel";
 import TemplatePanel from "./components/TemplatePanel";
 import ImportRecordsPanel from "./components/ImportRecordsPanel";
 import RoutePlannerPanel from "./components/RoutePlannerPanel";
+import CopywritingPanel from "./components/CopywritingPanel";
 import { scrapeCountries, scrapeLocations } from "./data/scrapeLocations";
 const defaultStageNames = [
   "To contact",
@@ -61,6 +63,7 @@ const navigation = [
   { id: "leads", label: "Leads", path: "/leads", icon: "leads" },
   { id: "clients", label: "Clients", path: "/clients", icon: "clients" },
   { id: "scrapes", label: "Scrapes", path: "/scrapes", icon: "scrapes" },
+  { id: "copywriting", label: "Copywriting", path: "/copywriting", icon: "copywriting" },
   { id: "routes", label: "Route planner", path: "/routes", icon: "routes" },
   {
     id: "email",
@@ -99,9 +102,11 @@ function ProspectActionIcon({ name }) {
   };
   return <svg className={`prospect-action-${name}`} viewBox="0 0 24 24" aria-hidden="true" focusable="false">{paths[name]}</svg>;
 }
-function ProspectIconAction({ name, label, href, onClick, className = "" }) {
-  const props = { className: `prospect-icon-action ${className}`, "aria-label": label, title: label };
-  const icon = <ProspectActionIcon name={name} />;
+function ProspectIconAction({ name, label, href, onClick, className = "", ...actionProps }) {
+  const props = { className: `prospect-icon-action ${className}`, "aria-label": label, title: label, ...actionProps };
+  const icon = name === "refresh"
+    ? <RefreshCw aria-hidden="true" focusable="false" />
+    : <ProspectActionIcon name={name} />;
   return href ? <a {...props} href={href} target="_blank" rel="noreferrer">{icon}</a> : <button {...props} type="button" onClick={onClick}>{icon}</button>;
 }
 const readStages = (key) => {
@@ -668,10 +673,9 @@ function ScrapePanel() {
   const [maxPlaces, setMaxPlaces] = useState("1000");
   const [submitting, setSubmitting] = useState(false);
   const [status, setStatus] = useState("");
-  const [watchRequestId, setWatchRequestId] = useState("");
-  const [newProspects, setNewProspects] = useState([]);
   const [scrapeHistory, setScrapeHistory] = useState([]);
   const [scrapeHistoryState, setScrapeHistoryState] = useState("");
+  const [retriggeringScrapeId, setRetriggeringScrapeId] = useState("");
   const addKeywords = (input) => {
     const next = input
       .split(",")
@@ -751,41 +755,6 @@ function ScrapePanel() {
     parsedMaxPlaces >= 1 &&
     parsedMaxPlaces <= 1000,
   );
-  useEffect(() => {
-    if (!watchRequestId) return undefined;
-    let active = true;
-    let timer;
-    let attempts = 0;
-    const poll = async () => {
-      try {
-        const response = await fetch(
-          `/__directory-admin/scrapes/latest?requestId=${encodeURIComponent(watchRequestId)}`,
-          { headers: { Accept: "application/json" }, cache: "no-store" },
-        );
-        const body = await response.json();
-        if (!response.ok)
-          throw new Error(body.error || "Could not check scrape results.");
-        if (!active) return;
-        setNewProspects(body.prospects || []);
-        if (body.prospects?.length)
-          setStatus(
-            `${body.prospects.length} new prospect(s) found. This list refreshes while the scrape continues.`,
-          );
-      } catch (error) {
-        if (active)
-          setStatus(error.message || "Could not check scrape results.");
-      }
-      attempts += 1;
-      if (active && attempts < 90) timer = window.setTimeout(poll, 10_000);
-      else if (active)
-        setStatus("Stopped checking for new prospects after 15 minutes.");
-    };
-    poll();
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [watchRequestId]);
   async function submit(event) {
     event.preventDefault();
     if (!canSubmit)
@@ -813,8 +782,6 @@ function ScrapePanel() {
       const body = await response.json();
       if (!response.ok)
         throw new Error(body.error || "Could not start the scrape.");
-      setNewProspects([]);
-      setWatchRequestId(body.requestId || "");
       setCountry("");
       setCity("");
       setKeywords([]);
@@ -823,13 +790,34 @@ function ScrapePanel() {
       setMaxPlaces("1000");
       setStatus(
         body.result?.message ||
-          "Scrape accepted. Watching for new prospects now…",
+          "Scrape accepted. It has been added to your history.",
       );
       loadScrapeHistory();
     } catch (error) {
       setStatus(error.message || "Could not start the scrape.");
     } finally {
       setSubmitting(false);
+    }
+  }
+  async function retriggerScrape(request) {
+    if (retriggeringScrapeId) return;
+    setRetriggeringScrapeId(request.id);
+    setScrapeHistoryState("");
+    setStatus("Retriggering scrape…");
+    try {
+      const response = await fetch("/__directory-admin/scrapes/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ country: request.country, city: request.city, keywords: request.keywords, max_places: request.max_places || 1000 }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not retrigger this scrape.");
+      setStatus(body.result?.message || "Scrape retriggered. It has been added to your history.");
+      loadScrapeHistory();
+    } catch (error) {
+      setScrapeHistoryState(error.message || "Could not retrigger this scrape.");
+    } finally {
+      setRetriggeringScrapeId("");
     }
   }
   return (
@@ -970,20 +958,6 @@ function ScrapePanel() {
             {status}
           </p>
         )}
-        {newProspects.length > 0 && (
-          <div className="scrape-results" aria-live="polite">
-            {newProspects.map((prospect) => (
-              <article key={prospect.id}>
-                <strong>{prospect.title || "Unnamed prospect"}</strong>
-                <span>
-                  {[prospect.categoryName, prospect.city]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </article>
-            ))}
-          </div>
-        )}
       </form>
       <section
         className="scrape-history"
@@ -1016,12 +990,21 @@ function ScrapePanel() {
                       : "No keywords recorded"}
                   </span>
                 </div>
-                <div>
+                <div className="scrape-history-meta">
+                  <div>
                   <em>{request.status}</em>
                   <small>
                     {request.max_places || 1000} places ·{" "}
                     {new Date(request.created_at).toLocaleString()}
                   </small>
+                  </div>
+                  <ProspectIconAction
+                    name="refresh"
+                    className="scrape-history-retrigger"
+                    label={`Retrigger scrape for ${request.city}, ${request.country}`}
+                    onClick={() => retriggerScrape(request)}
+                    disabled={retriggeringScrapeId === request.id}
+                  />
                 </div>
               </article>
             ))}
@@ -1050,6 +1033,7 @@ function Panel({ section, practices, whatsappTemplate, stages }) {
       </section>
     );
   if (section === "scrapes") return <ScrapePanel />;
+  if (section === "copywriting") return <CopywritingPanel />;
   if (section === "routes") return <RoutePlannerPanel stages={stages} />;
   return <TemplatePanel section={section} />;
 }
@@ -1071,6 +1055,7 @@ export default function Workspace({ user, onSignOut }) {
   const [statusFilter, setStatusFilter] = useState("");
   const [createdAfter, setCreatedAfter] = useState("");
   const [createdBefore, setCreatedBefore] = useState("");
+  const [sort, setSort] = useState("name_asc");
   const [categoryOptions, setCategoryOptions] = useState([]);
   const [selectedCategories, setSelectedCategories] = useState([]);
   const categoryFilterRef = useRef(null);
@@ -1230,6 +1215,7 @@ export default function Workspace({ user, onSignOut }) {
     if (statusFilter) params.set("stageId", statusFilter);
     if (createdAfter) params.set("createdAfter", createdAfter);
     if (createdBefore) params.set("createdBefore", createdBefore);
+    if (sort !== "name_asc") params.set("sort", sort);
     if (selectedCategories.length)
       params.set("categories", JSON.stringify(selectedCategories));
     if (needsRouteLookup) params.set("prospectId", routeProspectId);
@@ -1267,6 +1253,7 @@ export default function Workspace({ user, onSignOut }) {
     statusFilter,
     createdAfter,
     createdBefore,
+    sort,
     selectedCategories,
     routeProspectId,
     isDirectProspectRoute,
@@ -1762,6 +1749,12 @@ export default function Workspace({ user, onSignOut }) {
           <p className="crm-load-state" role="status">
             {message}
           </p>
+          <div className="prospect-controls">
+          <details className="prospect-control-panel">
+            <summary>
+              <span>Filters</span>
+              <small>{[query, statusFilter, createdAfter, createdBefore].filter(Boolean).length + selectedCategories.length ? `${[query, statusFilter, createdAfter, createdBefore].filter(Boolean).length + selectedCategories.length} active` : "All prospects"}</small>
+            </summary>
           <section className="prospect-filters" aria-label="Filter prospects">
             <label>
               Search
@@ -1847,6 +1840,33 @@ export default function Workspace({ user, onSignOut }) {
               </details>
             </div>
           </section>
+          </details>
+          <details className="prospect-control-panel">
+            <summary>
+              <span>Sorting</span>
+              <small>{({ name_asc: "Name A–Z", name_desc: "Name Z–A", newest: "Newest first", oldest: "Oldest first", city_asc: "City A–Z", city_desc: "City Z–A" })[sort]}</small>
+            </summary>
+            <section className="prospect-sorting" aria-label="Sort prospects">
+              <label>
+                Sort by
+                <select
+                  value={sort}
+                  onChange={(event) => {
+                    setSort(event.target.value);
+                    setPage(1);
+                  }}
+                >
+                  <option value="name_asc">Name: A to Z</option>
+                  <option value="name_desc">Name: Z to A</option>
+                  <option value="newest">Created: newest first</option>
+                  <option value="oldest">Created: oldest first</option>
+                  <option value="city_asc">City: A to Z</option>
+                  <option value="city_desc">City: Z to A</option>
+                </select>
+              </label>
+            </section>
+          </details>
+          </div>
           <section className="crm-workspace">
             <aside>
               <div className="crm-practice-list">

@@ -18,6 +18,7 @@ The production app runs as a Cloudflare Worker: Vite's `dist` directory is serve
    SUPABASE_URL
    SUPABASE_SECRET_KEY
    N8N_SCRAPED_PLACES_WEBHOOK_URL
+   N8N_COPYWRITING_WEBHOOK_URL
    N8N_WEBHOOK_SECRET
    APP_URL
    ```

@@ -659,6 +659,21 @@ function scrapeRequestPayload(body) {
     return null;
   return { country, city, keywords, max_places: maxPlaces };
 }
+function copywritingRequestPayload(body) {
+  const type = typeof body?.type === "string" ? body.type.trim() : "";
+  const brief =
+    typeof body?.brief === "string" ? body.brief.trim().slice(0, 12000) : "";
+  const audience =
+    typeof body?.audience === "string"
+      ? body.audience.trim().slice(0, 1200)
+      : "";
+  const goal =
+    typeof body?.goal === "string" ? body.goal.trim().slice(0, 300) : "";
+  const tone =
+    typeof body?.tone === "string" ? body.tone.trim().slice(0, 300) : "";
+  if (!['vsl', 'ad', 'blog'].includes(type) || !brief) return null;
+  return { type, brief, audience, goal, tone };
+}
 function scrapeKeywordsPayload(body) {
   if (!Array.isArray(body?.keywords) || body.keywords.length > 100) return null;
   const keywords = body.keywords
@@ -685,9 +700,9 @@ function scrapeKeywordsPayload(body) {
     ? keywords
     : null;
 }
-function scrapeWebhookHeaders(env) {
+function n8nWebhookHeaders(env) {
   const secret = env.N8N_WEBHOOK_SECRET?.trim();
-  if (!secret) throw new Error("The scrape webhook secret is not configured.");
+  if (!secret) throw new Error("The n8n webhook secret is not configured.");
   return {
     "Content-Type": "application/json",
     Accept: "application/json",
@@ -748,7 +763,7 @@ async function requestScrape(env, input, teamId, profileId, scrapeRequestId) {
   if (!webhookUrl) throw new Error("The scrape webhook URL is not configured.");
   const response = await fetch(webhookUrl, {
     method: "POST",
-    headers: scrapeWebhookHeaders(env),
+    headers: n8nWebhookHeaders(env),
     body: JSON.stringify({
       ...input,
       team_id: teamId,
@@ -766,6 +781,44 @@ async function requestScrape(env, input, teamId, profileId, scrapeRequestId) {
     return { message: raw || "Scrape requested." };
   }
 }
+async function requestCopywriting(env, input, teamId, profileId) {
+  const webhookUrl = env.N8N_COPYWRITING_WEBHOOK_URL?.trim();
+  if (!webhookUrl)
+    throw new Error("The copywriting webhook URL is not configured.");
+  const response = await fetch(webhookUrl, {
+    method: "POST",
+    headers: n8nWebhookHeaders(env),
+    body: JSON.stringify({
+      ...input,
+      team_id: teamId,
+      profile_id: profileId,
+    }),
+  });
+  const raw = await response.text();
+  if (!response.ok)
+    throw new Error(`The copywriting webhook returned ${response.status}.`);
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+function copywritingContent(result) {
+  if (typeof result === "string") return result.trim().slice(0, 50000);
+  if (Array.isArray(result)) {
+    for (const item of result) {
+      const content = copywritingContent(item);
+      if (content) return content;
+    }
+    return "";
+  }
+  if (!result || typeof result !== "object") return "";
+  for (const key of ["content", "copy", "output", "text", "result"]) {
+    if (typeof result[key] === "string" && result[key].trim())
+      return result[key].trim().slice(0, 50000);
+  }
+  return "";
+}
 async function supabasePractices(env, requestUrl, teamId) {
   const prospectId = requestUrl.searchParams.get("prospectId") || "";
   const page = queryNumber(requestUrl.searchParams.get("page"), 1, 100000);
@@ -774,9 +827,18 @@ async function supabasePractices(env, requestUrl, teamId) {
     25,
     100,
   );
+  const sort = requestUrl.searchParams.get("sort") || "name_asc";
+  const sortOrders = {
+    name_asc: "title.asc",
+    name_desc: "title.desc",
+    newest: "created_at.desc",
+    oldest: "created_at.asc",
+    city_asc: "city.asc",
+    city_desc: "city.desc",
+  };
   const params = new URLSearchParams({
     select: "*,prospect_workflows(stage_states,notes,is_paused,paused_at),cliniqpro_profile_deletion_requests(status)",
-    order: "title.asc",
+    order: sortOrders[sort] || sortOrders.name_asc,
     limit: String(pageSize),
     offset: String(prospectId ? 0 : (page - 1) * pageSize),
     team_id: `eq.${teamId}`,
@@ -2389,6 +2451,41 @@ export default {
             ).catch(() => {});
           throw error;
         }
+      }
+
+      if (
+        path === "/__directory-admin/copywriting/generate" &&
+        request.method === "POST"
+      ) {
+        if (!requestIsSameOrigin(request))
+          return json({ error: "Request origin is not allowed." }, 403);
+        const input = copywritingRequestPayload(await payload(request));
+        if (!input)
+          return json(
+            { error: "Choose a writing type and add a brief." },
+            400,
+          );
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeMembership =
+          memberships.find(
+            (membership) => membership.team_id === profile?.active_team_id,
+          ) || memberships[0];
+        if (!activeMembership)
+          return json({ error: "No active workspace is available." }, 403);
+        const result = await requestCopywriting(
+          env,
+          input,
+          activeMembership.team_id,
+          session.user.id,
+        );
+        const content = copywritingContent(result);
+        if (!content)
+          return json(
+            { error: "The copywriting webhook returned no draft content." },
+            502,
+          );
+        return withCookies(json({ content }), session.cookies);
       }
 
       if (
