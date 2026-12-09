@@ -1059,6 +1059,9 @@ export default function Workspace({ user, onSignOut }) {
   const [categoryOptions, setCategoryOptions] = useState([]);
   const [selectedCategories, setSelectedCategories] = useState([]);
   const categoryFilterRef = useRef(null);
+  const [cityOptions, setCityOptions] = useState([]);
+  const [cityFilter, setCityFilter] = useState("");
+  const cityFilterRef = useRef(null);
   const [section, setSection] = useState(() =>
     sectionForPath(window.location.pathname),
   );
@@ -1088,14 +1091,17 @@ export default function Workspace({ user, onSignOut }) {
       );
   }, []);
   useEffect(() => {
-    const closeCategoryFilter = (event) => {
+    const closeFilterMenus = (event) => {
       if (!categoryFilterRef.current?.contains(event.target)) {
         categoryFilterRef.current?.removeAttribute("open");
       }
+      if (!cityFilterRef.current?.contains(event.target)) {
+        cityFilterRef.current?.removeAttribute("open");
+      }
     };
 
-    document.addEventListener("pointerdown", closeCategoryFilter);
-    return () => document.removeEventListener("pointerdown", closeCategoryFilter);
+    document.addEventListener("pointerdown", closeFilterMenus);
+    return () => document.removeEventListener("pointerdown", closeFilterMenus);
   }, []);
   useEffect(() => {
     const onPopState = () => {
@@ -1205,6 +1211,19 @@ export default function Workspace({ user, onSignOut }) {
       .catch(() => setCategoryOptions([]));
   }, []);
   useEffect(() => {
+    fetch("/__directory-admin/prospect-cities", {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error);
+        return body.cities;
+      })
+      .then((cities) => setCityOptions(cities))
+      .catch(() => setCityOptions([]));
+  }, []);
+  useEffect(() => {
     const needsRouteLookup = Boolean(routeProspectId) && isDirectProspectRoute;
     if (!items.length) setLoadingPlaces(true);
     const params = new URLSearchParams({
@@ -1216,6 +1235,7 @@ export default function Workspace({ user, onSignOut }) {
     if (createdAfter) params.set("createdAfter", createdAfter);
     if (createdBefore) params.set("createdBefore", createdBefore);
     if (sort !== "name_asc") params.set("sort", sort);
+    if (cityFilter) params.set("city", cityFilter);
     if (selectedCategories.length)
       params.set("categories", JSON.stringify(selectedCategories));
     if (needsRouteLookup) params.set("prospectId", routeProspectId);
@@ -1254,6 +1274,7 @@ export default function Workspace({ user, onSignOut }) {
     createdAfter,
     createdBefore,
     sort,
+    cityFilter,
     selectedCategories,
     routeProspectId,
     isDirectProspectRoute,
@@ -1753,7 +1774,7 @@ export default function Workspace({ user, onSignOut }) {
           <details className="prospect-control-panel">
             <summary>
               <span>Filters</span>
-              <small>{[query, statusFilter, createdAfter, createdBefore].filter(Boolean).length + selectedCategories.length ? `${[query, statusFilter, createdAfter, createdBefore].filter(Boolean).length + selectedCategories.length} active` : "All prospects"}</small>
+              <small>{[query, statusFilter, createdAfter, createdBefore, cityFilter].filter(Boolean).length + selectedCategories.length ? `${[query, statusFilter, createdAfter, createdBefore, cityFilter].filter(Boolean).length + selectedCategories.length} active` : "All prospects"}</small>
             </summary>
           <section className="prospect-filters" aria-label="Filter prospects">
             <label>
@@ -1806,6 +1827,40 @@ export default function Workspace({ user, onSignOut }) {
                 }}
               />
             </label>
+            <div className="prospect-category-field">
+              <span>City</span>
+              <details ref={cityFilterRef} className="prospect-category-filter">
+                <summary>{cityFilter || "All cities"}</summary>
+                <div>
+                  <label>
+                    <input
+                      type="radio"
+                      name="prospect-city"
+                      checked={!cityFilter}
+                      onChange={() => {
+                        setCityFilter("");
+                        setPage(1);
+                      }}
+                    />
+                    All cities
+                  </label>
+                  {cityOptions.map((city) => (
+                    <label key={city}>
+                      <input
+                        type="radio"
+                        name="prospect-city"
+                        checked={cityFilter === city}
+                        onChange={() => {
+                          setCityFilter(city);
+                          setPage(1);
+                        }}
+                      />
+                      {city}
+                    </label>
+                  ))}
+                </div>
+              </details>
+            </div>
             <div className="prospect-category-field">
               <span>Category</span>
               <details ref={categoryFilterRef} className="prospect-category-filter">

@@ -846,6 +846,7 @@ async function supabasePractices(env, requestUrl, teamId) {
   const query = searchTerm(requestUrl.searchParams.get("q"));
   const stageId = requestUrl.searchParams.get("stageId") || "";
   const categoryInput = requestUrl.searchParams.get("categories") || "";
+  const city = searchTerm(requestUrl.searchParams.get("city"));
   const createdAfter = requestUrl.searchParams.get("createdAfter") || "";
   const createdBefore = requestUrl.searchParams.get("createdBefore") || "";
   if (prospectId) {
@@ -877,6 +878,7 @@ async function supabasePractices(env, requestUrl, teamId) {
       `in.(${categories.map((category) => `"${category}"`).join(",")})`,
     );
   }
+  if (city) params.set("city", `eq.${city}`);
   if (createdAfter) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(createdAfter))
       throw new Error("The start date filter is invalid.");
@@ -938,6 +940,23 @@ async function prospectCategories(env, teamId) {
   return [...new Set(
     (Array.isArray(rows) ? rows : [])
       .map((row) => typeof row.categoryName === "string" ? row.categoryName.trim() : "")
+      .filter(Boolean),
+  )].sort((left, right) => left.localeCompare(right));
+}
+async function prospectCities(env, teamId) {
+  const pageSize = 1000;
+  const rows = [];
+  for (let offset = 0; offset < 100000; offset += pageSize) {
+    const page = await supabaseDatabase(
+      env,
+      `/${prospectTable(env)}?select=city&team_id=eq.${encodeURIComponent(teamId)}&city=not.is.null&order=city.asc&limit=${pageSize}&offset=${offset}`,
+    );
+    if (!Array.isArray(page) || !page.length) break;
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return [...new Set(
+    rows.map((row) => typeof row.city === "string" ? row.city.trim() : "")
       .filter(Boolean),
   )].sort((left, right) => left.localeCompare(right));
 }
@@ -2271,6 +2290,23 @@ export default {
               ? await prospectCategories(env, activeTeamId)
               : [],
           }),
+          session.cookies,
+        );
+      }
+
+      if (
+        path === "/__directory-admin/prospect-cities" &&
+        request.method === "GET"
+      ) {
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const activeTeamId = memberships.some(
+          (membership) => membership.team_id === profile?.active_team_id,
+        )
+          ? profile.active_team_id
+          : memberships[0]?.team_id;
+        return withCookies(
+          json({ cities: activeTeamId ? await prospectCities(env, activeTeamId) : [] }),
           session.cookies,
         );
       }
