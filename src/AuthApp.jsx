@@ -19,6 +19,8 @@ function rememberEmail(value) { const email = value.trim().toLowerCase(); if (!e
 function replaceRoute(path) { if (window.location.pathname !== path)
     window.history.replaceState(null, "", path); }
 function workspacePath(path) { return ["/prospects", "/leads", "/clients", "/scrapes", "/scripts", "/email-templates", "/whatsapp-templates", "/settings"].includes(path) ? path : "/prospects"; }
+function forwardMagicLinkQuery() { const url = new URL(window.location.href); const tokenHash = url.searchParams.get("token_hash"); if (!tokenHash)
+    return false; const callback = new URL("/__directory-admin/auth/confirm", url.origin); callback.searchParams.set("token_hash", tokenHash); callback.searchParams.set("type", url.searchParams.get("type") || "email"); window.location.replace(callback); return true; }
 function consumeSignInSignal() { const url = new URL(window.location.href); if (url.searchParams.get("signed_in") !== "1")
     return false; url.searchParams.delete("signed_in"); window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`); return true; }
 function notifyOtherTabs() { try {
@@ -34,8 +36,8 @@ async function authRequest(path, options) { const response = await fetch(`/__dir
 } return body; }
 async function workspaceRequest() { const response = await fetch("/__directory-admin/teams", { headers: { Accept: "application/json" }, cache: "no-store" }); const body = await response.json(); if (!response.ok) throw new Error(body.error || "Your account is not connected to a workspace."); return body; }
 async function sessionFromSupabaseHash() { const params = new URLSearchParams(window.location.hash.slice(1)); const accessToken = params.get("access_token"); const refreshToken = params.get("refresh_token"); if (!accessToken || !refreshToken)
-    return null; window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`); return authRequest("exchange", { method: "POST", body: JSON.stringify({ access_token: accessToken, refresh_token: refreshToken }) }); }
-function AuthScreen() { const [email, setEmail] = useState(() => lastEmail()); const [isSignUp, setIsSignUp] = useState(false); const [notice, setNotice] = useState(""); const [noticeKind, setNoticeKind] = useState(""); const [submitting, setSubmitting] = useState(false); const [remaining, setRemaining] = useState(0); const [emailSent, setEmailSent] = useState(false); useEffect(() => { if (!remaining)
+    return null; const result = await authRequest("exchange", { method: "POST", body: JSON.stringify({ access_token: accessToken, refresh_token: refreshToken }) }); window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`); return result; }
+function AuthScreen({ callbackError = "" }) { const [email, setEmail] = useState(() => lastEmail()); const [isSignUp, setIsSignUp] = useState(false); const [notice, setNotice] = useState(callbackError); const [noticeKind, setNoticeKind] = useState(callbackError ? "error" : ""); const [submitting, setSubmitting] = useState(false); const [remaining, setRemaining] = useState(0); const [emailSent, setEmailSent] = useState(false); useEffect(() => { if (!remaining)
     return undefined; const timer = window.setTimeout(() => setRemaining((seconds) => Math.max(0, seconds - 1)), 1000); return () => window.clearTimeout(timer); }, [remaining]); async function submit(event) { event.preventDefault(); if (remaining)
     return; rememberEmail(email); setSubmitting(true); setEmailSent(false); setNotice(""); setNoticeKind(""); try {
     const result = await authRequest("magic-link", { method: "POST", body: JSON.stringify({ email, intent: isSignUp ? "sign_up" : "sign_in" }) });
@@ -57,19 +59,19 @@ function WorkspaceAccessScreen({ message, onSignOut }) {
     return <main className="auth-page"><section className="auth-card"><div><span className="crm-kicker">WORKSPACE ACCESS</span><h1>You need a team to continue</h1><p>{message}</p><p>Ask a workspace owner to invite this email address. If you are setting up a new workspace, create a new account instead.</p></div><SecondaryTextButton type="button" onClick={onSignOut}>Sign out</SecondaryTextButton></section></main>;
 }
 export default function AuthApp() {
-    const [state, setState] = useState({ loading: true, user: null, workspaceError: "" });
+    const [state, setState] = useState({ loading: true, user: null, workspaceError: "", callbackError: "" });
     const loadSession = async (exchanged = null) => {
         const result = exchanged || await authRequest("session");
         if (!result.user) return { loading: false, user: null, workspaceError: "" };
         try { await workspaceRequest(); return { loading: false, user: result.user, workspaceError: "" }; }
         catch (error) { return { loading: false, user: result.user, workspaceError: error.message || "Your account is not connected to a workspace." }; }
     };
-    useEffect(() => { let active = true; (async () => { try { const exchanged = await sessionFromSupabaseHash(); const next = await loadSession(exchanged); if (next.user && (exchanged || consumeSignInSignal())) notifyOtherTabs(); if (active) setState(next); } catch { if (active) setState({ loading: false, user: null, workspaceError: "" }); } })(); return () => { active = false; }; }, []);
+    useEffect(() => { let active = true; if (forwardMagicLinkQuery()) return () => { active = false; }; (async () => { try { const exchanged = await sessionFromSupabaseHash(); const next = await loadSession(exchanged); if (next.user && (exchanged || consumeSignInSignal())) notifyOtherTabs(); if (active) setState({ ...next, callbackError: "" }); } catch (error) { if (active) setState({ loading: false, user: null, workspaceError: "", callbackError: error instanceof Error ? error.message : "We could not complete that sign-in link. Please request a new one." }); } })(); return () => { active = false; }; }, []);
     useEffect(() => { const refreshSession = async () => { try { setState(await loadSession()); } catch { /* The current view already has the latest known session. */ } }; const handleStorage = (event) => { if (event.key === AUTH_SYNC_KEY && event.newValue) refreshSession(); }; window.addEventListener("storage", handleStorage); return () => window.removeEventListener("storage", handleStorage); }, []);
-    const signOut = async () => { await authRequest("sign-out", { method: "POST" }); setState({ loading: false, user: null, workspaceError: "" }); };
+    const signOut = async () => { await authRequest("sign-out", { method: "POST" }); setState({ loading: false, user: null, workspaceError: "", callbackError: "" }); };
     useEffect(() => { if (!state.loading) replaceRoute(state.user ? workspacePath(window.location.pathname) : "/login"); }, [state.loading, state.user]);
     if (state.loading) return <main className="auth-page"><LoadingIndicator label="Checking your session…"/></main>;
-    if (!state.user) return <AuthScreen />;
+    if (!state.user) return <AuthScreen callbackError={state.callbackError}/>;
     if (state.workspaceError) return <WorkspaceAccessScreen message={state.workspaceError} onSignOut={signOut}/>;
     return <Workspace user={state.user} onSignOut={signOut}/>;
 }

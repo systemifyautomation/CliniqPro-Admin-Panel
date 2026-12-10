@@ -57,6 +57,42 @@ function noCache(response) {
   });
 }
 
+function magicLinkCallbackPage() {
+  return new Response(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Completing sign-in…</title></head>
+<body><p id="status">Completing your secure sign-in…</p><script>
+  (async () => {
+    const status = document.getElementById("status");
+    const tokens = new URLSearchParams(window.location.hash.slice(1));
+    const access_token = tokens.get("access_token");
+    const refresh_token = tokens.get("refresh_token");
+    if (!access_token || !refresh_token) {
+      status.textContent = "This sign-in link is incomplete or expired. Please request a new one.";
+      return;
+    }
+    try {
+      const response = await fetch("/__directory-admin/auth/exchange", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ access_token, refresh_token }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || "We could not complete your sign-in.");
+      window.location.replace("/?signed_in=1");
+    } catch (error) {
+      status.textContent = error instanceof Error ? error.message : "We could not complete your sign-in. Please request a new link.";
+    }
+  })();
+</script></body></html>`, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+}
+
 function requestIsSameOrigin(request) {
   const origin = request.headers.get("Origin");
   return !origin || origin === new URL(request.url).origin;
@@ -1249,6 +1285,8 @@ export default {
             body: JSON.stringify({
               email: normalizedEmail,
               create_user: activity === "sign_up",
+              // This URL is allow-listed in Supabase. Its response runs the
+              // fragment-token exchange in the browser before entering the app.
               email_redirect_to: `${appUrl(env, request)}/__directory-admin/auth/confirm`,
               ...(activity === "sign_up"
                 ? { data: { workspace_onboarding: "owner" } }
@@ -1292,11 +1330,7 @@ export default {
             403,
           );
         }
-        if (!tokenHash)
-          return new Response("Invalid or expired sign-in link.", {
-            status: 400,
-            headers: { "Content-Type": "text/plain; charset=utf-8" },
-          });
+        if (!tokenHash) return magicLinkCallbackPage();
         try {
           const tokens = await supabaseJson(env, "/verify", {
             method: "POST",
