@@ -406,6 +406,32 @@ function searchTerm(value) {
     .replace(/[^\p{L}\p{N}\s.'-]/gu, "")
     .slice(0, 100);
 }
+function cityFilterTerm(value) {
+  if (typeof value !== "string") return "";
+  return value.trim().replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 120);
+}
+function stageStateContains(stageId) {
+  return `cs.{"${stageId}":true}`;
+}
+function stageStateDoesNotContain(stageId) {
+  return `not.cs.{"${stageId}":true}`;
+}
+async function prospectStages(env, teamId) {
+  const teams = await supabaseDatabase(
+    env,
+    `/teams?select=stage_definitions&id=eq.${encodeURIComponent(teamId)}&limit=1`,
+  );
+  return Array.isArray(teams[0]?.stage_definitions)
+    ? teams[0].stage_definitions.filter(
+        (stage) =>
+          stage &&
+          typeof stage.id === "string" &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+            stage.id,
+          ),
+      )
+    : [];
+}
 const editableResources = {
   prospects: {
     table: (env) => prospectTable(env),
@@ -882,7 +908,7 @@ async function supabasePractices(env, requestUrl, teamId) {
   const query = searchTerm(requestUrl.searchParams.get("q"));
   const stageId = requestUrl.searchParams.get("stageId") || "";
   const categoryInput = requestUrl.searchParams.get("categories") || "";
-  const city = searchTerm(requestUrl.searchParams.get("city"));
+  const city = cityFilterTerm(requestUrl.searchParams.get("city"));
   const createdAfter = requestUrl.searchParams.get("createdAfter") || "";
   const createdBefore = requestUrl.searchParams.get("createdBefore") || "";
   if (prospectId) {
@@ -914,7 +940,10 @@ async function supabasePractices(env, requestUrl, teamId) {
       `in.(${categories.map((category) => `"${category}"`).join(",")})`,
     );
   }
-  if (city) params.set("city", `eq.${city}`);
+  // City options are normalized for display, but legacy imports can still
+  // contain different casing or surrounding whitespace. Match the selected
+  // city without turning that presentation difference into an empty list.
+  if (city) params.set("city", `ilike.*${city.replace(/[\\*%]/g, "\\$&")}*`);
   if (createdAfter) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(createdAfter))
       throw new Error("The start date filter is invalid.");
@@ -934,11 +963,51 @@ async function supabasePractices(env, requestUrl, teamId) {
       )
     )
       throw new Error("The stage filter is invalid.");
-    params.set(
-      "select",
-      "*,prospect_workflows!inner(stage_states,notes,is_paused,paused_at),cliniqpro_profile_deletion_requests(status)",
+    const stages = await prospectStages(env, teamId);
+    const selectedStageIndex = stages.findIndex(
+      (stage) => stage.id === stageId,
     );
-    params.set("prospect_workflows.stage_states", `cs.{\"${stageId}\":true}`);
+    if (selectedStageIndex < 0)
+      throw new Error("That status is not available in this workspace.");
+
+    const laterStages = stages.slice(selectedStageIndex + 1);
+    if (selectedStageIndex === 0) {
+      // A prospect without a workflow (or with an untouched workflow) is shown
+      // as the first stage in the UI. Keep that same meaning when filtering.
+      params.set(
+        "select",
+        "*,prospect_workflows(stage_states,notes,is_paused,paused_at),stage_match:prospect_workflows(),unstarted_workflow:prospect_workflows(),cliniqpro_profile_deletion_requests(status)",
+      );
+      params.set("stage_match.stage_states", stageStateContains(stageId));
+      for (const stage of laterStages)
+        params.append(
+          "stage_match.stage_states",
+          stageStateDoesNotContain(stage.id),
+        );
+      for (const stage of stages)
+        params.append(
+          "unstarted_workflow.stage_states",
+          stageStateDoesNotContain(stage.id),
+        );
+      params.set(
+        "or",
+        "(stage_match.not.is.null,unstarted_workflow.not.is.null,prospect_workflows.is.null)",
+      );
+    } else {
+      params.set(
+        "select",
+        "*,prospect_workflows!inner(stage_states,notes,is_paused,paused_at),cliniqpro_profile_deletion_requests(status)",
+      );
+      params.set(
+        "prospect_workflows.stage_states",
+        stageStateContains(stageId),
+      );
+      for (const stage of laterStages)
+        params.append(
+          "prospect_workflows.stage_states",
+          stageStateDoesNotContain(stage.id),
+        );
+    }
   }
   const url = env.SUPABASE_URL?.trim().replace(/\/$/, "");
   const key = env.SUPABASE_SECRET_KEY?.trim();

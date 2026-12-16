@@ -1044,6 +1044,7 @@ export default function Workspace({ user, onSignOut }) {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const pageSize = 25;
+  const hasLoadedProspectsRef = useRef(false);
   const [selectedId, setSelectedId] = useState("");
   const [routeProspectId, setRouteProspectId] = useState(() =>
     prospectIdForPath(window.location.pathname),
@@ -1052,6 +1053,7 @@ export default function Workspace({ user, onSignOut }) {
     Boolean(prospectIdForPath(window.location.pathname)),
   );
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [createdAfter, setCreatedAfter] = useState("");
   const [createdBefore, setCreatedBefore] = useState("");
@@ -1224,12 +1226,18 @@ export default function Workspace({ user, onSignOut }) {
       .catch(() => setCityOptions([]));
   }, []);
   useEffect(() => {
+    const timeout = window.setTimeout(() => setDebouncedQuery(query), 300);
+    return () => window.clearTimeout(timeout);
+  }, [query]);
+  useEffect(() => {
     const needsRouteLookup = Boolean(routeProspectId) && isDirectProspectRoute;
-    if (!items.length) setLoadingPlaces(true);
+    const controller = new AbortController();
+    let isCurrentRequest = true;
+    if (!hasLoadedProspectsRef.current) setLoadingPlaces(true);
     const params = new URLSearchParams({
       page: String(page),
       pageSize: String(pageSize),
-      q: query,
+      q: debouncedQuery,
     });
     if (statusFilter) params.set("stageId", statusFilter);
     if (createdAfter) params.set("createdAfter", createdAfter);
@@ -1243,6 +1251,7 @@ export default function Workspace({ user, onSignOut }) {
       method: "GET",
       headers: { Accept: "application/json" },
       cache: "no-store",
+      signal: controller.signal,
     })
       .then(async (response) => {
         const body = await response.json();
@@ -1250,6 +1259,7 @@ export default function Workspace({ user, onSignOut }) {
         return body;
       })
       .then(({ places, total: nextTotal, page: nextPage }) => {
+        if (!isCurrentRequest) return;
         setTotal(nextTotal);
         setPage(nextPage);
         const next = places.map((place, index) =>
@@ -1263,13 +1273,23 @@ export default function Workspace({ user, onSignOut }) {
         );
         setMessage(`${next.length} prospect(s) loaded.`);
       })
-      .catch((error) =>
-        setMessage(error.message || "Could not load prospects."),
-      )
-      .finally(() => setLoadingPlaces(false));
+      .catch((error) => {
+        if (isCurrentRequest && error.name !== "AbortError")
+          setMessage(error.message || "Could not load prospects.");
+      })
+      .finally(() => {
+        if (isCurrentRequest) {
+          hasLoadedProspectsRef.current = true;
+          setLoadingPlaces(false);
+        }
+      });
+    return () => {
+      isCurrentRequest = false;
+      controller.abort();
+    };
   }, [
     page,
-    query,
+    debouncedQuery,
     statusFilter,
     createdAfter,
     createdBefore,
