@@ -572,10 +572,12 @@ function importLeadRecords(body) {
     new Set([
       "name",
       "email",
-      "phone",
-      "whatsapp",
+      "phone_number",
+      "specialty",
+      "practice_status",
       "message",
       "form_url",
+      "form_label",
       "platform",
       "received_at",
     ]),
@@ -583,16 +585,23 @@ function importLeadRecords(body) {
   return records.map((record) => {
     const {
       form_url: formUrl,
+      form_label: formLabel,
       platform,
       received_at: receivedAt,
-      ...formPayload
+      name, phone_number, email, specialty, practice_status, message,
     } = record;
     const date =
       receivedAt && !Number.isNaN(Date.parse(receivedAt))
         ? new Date(receivedAt).toISOString()
         : new Date().toISOString();
     return {
-      form_payload: formPayload,
+      name: name || null,
+      phone_number: phone_number || null,
+      email: email || null,
+      specialty: specialty || null,
+      practice_status: practice_status || null,
+      other_fields: message ? { message } : {},
+      form_label: formLabel || null,
       form_url: /^https?:\/\//i.test(formUrl || "")
         ? formUrl
         : "https://manual-import.invalid/",
@@ -1065,6 +1074,34 @@ async function prospectCities(env, teamId) {
       .filter(Boolean),
   )].sort((left, right) => left.localeCompare(right));
 }
+async function supabaseAppointmentRequests(env, requestUrl, teamId) {
+  const page = queryNumber(requestUrl.searchParams.get("page"), 1, 100000);
+  const pageSize = queryNumber(requestUrl.searchParams.get("pageSize"), 25, 100);
+  const params = new URLSearchParams({
+    select: "id,submitted_at,patient_full_name,patient_phone_e164,patient_phone_country_code,patient_phone_national_number,preferred_datetime,requested_services,patient_message,practice_id,practice_name,practice_city,practice_specialty,practice_url",
+    order: requestUrl.searchParams.get("sort") === "oldest" ? "submitted_at.asc,id.asc" : "submitted_at.desc,id.asc",
+    limit: String(pageSize), offset: String((page - 1) * pageSize), team_id: `eq.${teamId}`,
+  });
+  for (const [key, operator] of [["receivedAfter", "gte"], ["receivedBefore", "lt"]]) {
+    const date = requestUrl.searchParams.get(key) || "";
+    if (!date) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("The date filter is invalid.");
+    const parsed = new Date(`${date}T00:00:00.000Z`);
+    if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) throw new Error("The date filter is invalid.");
+    if (key === "receivedBefore") parsed.setUTCDate(parsed.getUTCDate() + 1);
+    params.append("submitted_at", `${operator}.${parsed.toISOString()}`);
+  }
+  const url = env.SUPABASE_URL?.trim().replace(/\/$/, "");
+  const key = env.SUPABASE_SECRET_KEY?.trim();
+  if (!url || !key) throw new Error("RDV data is temporarily unavailable.");
+  const response = await fetch(`${url}/rest/v1/appointment_requests?${params}`, {
+    headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: "application/json", Prefer: "count=exact" },
+  });
+  if (!response.ok) throw new Error("Could not load RDV requests from Supabase.");
+  const records = await response.json();
+  const total = Number.parseInt((response.headers.get("Content-Range") || "").split("/")[1], 10);
+  return { requests: Array.isArray(records) ? records : [], total: Number.isFinite(total) ? total : 0, page, pageSize };
+}
 async function supabaseIntakeLeads(env, requestUrl, teamId) {
   const page = queryNumber(requestUrl.searchParams.get("page"), 1, 100000);
   const pageSize = queryNumber(
@@ -1072,16 +1109,39 @@ async function supabaseIntakeLeads(env, requestUrl, teamId) {
     25,
     100,
   );
+  const sortOrders = { newest: "received_at.desc,id.asc", oldest: "received_at.asc,id.asc", name_asc: "name.asc.nullslast,id.asc", name_desc: "name.desc.nullslast,id.asc" };
+  const sort = requestUrl.searchParams.get("sort") || "newest";
   const params = new URLSearchParams({
-    select: "id,form_payload,form_url,platform,received_at,created_at",
-    order: "received_at.desc",
+    select: "id,name,phone_number,email,specialty,practice_status,other_fields,form_label,form_url,platform,received_at,created_at,stage_states,notes",
+    order: sortOrders[sort] || sortOrders.newest,
     limit: String(pageSize),
     offset: String((page - 1) * pageSize),
     team_id: `eq.${teamId}`,
   });
   const query = searchTerm(requestUrl.searchParams.get("q"));
   if (query)
-    params.set("or", `(form_url.ilike.*${query}*,platform.ilike.*${query}*)`);
+    params.set("or", `(name.ilike.*${query}*,email.ilike.*${query}*,phone_number.ilike.*${query}*,form_label.ilike.*${query}*,form_url.ilike.*${query}*,platform.ilike.*${query}*)`);
+  const stageId = requestUrl.searchParams.get("stageId") || "";
+  if (stageId) {
+    const stages = await prospectStages(env, teamId);
+    const index = stages.findIndex((stage) => stage.id === stageId);
+    if (index < 0) throw new Error("That status is not available in this workspace.");
+    params.append("stage_states", stageStateContains(stageId));
+    for (const stage of stages.slice(index + 1))
+      params.append("stage_states", stageStateDoesNotContain(stage.id));
+  }
+  const receivedAfter = requestUrl.searchParams.get("receivedAfter") || "";
+  const receivedBefore = requestUrl.searchParams.get("receivedBefore") || "";
+  if (receivedAfter) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(receivedAfter) || Number.isNaN(Date.parse(`${receivedAfter}T00:00:00.000Z`))) throw new Error("The start date filter is invalid.");
+    params.append("received_at", `gte.${receivedAfter}T00:00:00.000Z`);
+  }
+  if (receivedBefore) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(receivedBefore) || Number.isNaN(Date.parse(`${receivedBefore}T00:00:00.000Z`))) throw new Error("The end date filter is invalid.");
+    const endOfDay = new Date(`${receivedBefore}T00:00:00.000Z`);
+    endOfDay.setUTCDate(endOfDay.getUTCDate() + 1);
+    params.append("received_at", `lt.${endOfDay.toISOString()}`);
+  }
   const url = env.SUPABASE_URL?.trim().replace(/\/$/, "");
   const key = env.SUPABASE_SECRET_KEY?.trim();
   if (!url || !key)
@@ -2464,6 +2524,15 @@ export default {
         );
       }
 
+      if (path === "/__directory-admin/appointment-requests" && request.method === "GET") {
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const teamId = memberships.some((membership) => membership.team_id === profile?.active_team_id)
+          ? profile.active_team_id : memberships[0]?.team_id;
+        if (!teamId) return withCookies(json({ requests: [], total: 0, page: 1, pageSize: 25 }), session.cookies);
+        return withCookies(json(await supabaseAppointmentRequests(env, url, teamId)), session.cookies);
+      }
+
       if (
         path === "/__directory-admin/intake-leads" &&
         request.method === "GET"
@@ -2489,6 +2558,48 @@ export default {
           json(await supabaseIntakeLeads(env, url, activeTeamId)),
           session.cookies,
         );
+      }
+
+      if (
+        ["/__directory-admin/intake-leads/stage", "/__directory-admin/intake-leads/notes"].includes(path) &&
+        (path.endsWith("/stage") ? request.method === "POST" : ["POST", "PATCH", "DELETE"].includes(request.method))
+      ) {
+        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+        const input = await payload(request);
+        const { leadId, stageId, noteId, note } = input;
+        if (typeof leadId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(leadId))
+          return json({ error: "Provide a valid lead." }, 400);
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const teamId = memberships.some((membership) => membership.team_id === profile?.active_team_id)
+          ? profile.active_team_id : memberships[0]?.team_id;
+        if (!teamId) return json({ error: "No active workspace is available." }, 403);
+        const leadPath = `/intake_leads?id=eq.${encodeURIComponent(leadId)}&team_id=eq.${encodeURIComponent(teamId)}`;
+        const leads = await supabaseDatabase(env, `${leadPath}&select=id,stage_states,notes&limit=1`);
+        if (!leads.length) return json({ error: "Lead not found in the active workspace." }, 404);
+        let changes;
+        if (path.endsWith("/stage")) {
+          if (typeof stageId !== "string") return json({ error: "Provide a valid stage." }, 400);
+          const stages = await prospectStages(env, teamId);
+          const selectedIndex = stages.findIndex((stage) => stage.id === stageId);
+          if (selectedIndex < 0) return json({ error: "That stage is not available in this workspace." }, 400);
+          changes = { stage_states: Object.fromEntries(stages.map((stage, index) => [stage.id, index <= selectedIndex])) };
+        } else {
+          if (request.method !== "DELETE" && (typeof note !== "string" || !note.trim() || note.trim().length > 5000))
+            return json({ error: "Provide a note up to 5,000 characters." }, 400);
+          if (request.method !== "POST" && (typeof noteId !== "string" || !noteId.trim() || noteId.length > 120))
+            return json({ error: "Provide a valid note." }, 400);
+          const notes = Array.isArray(leads[0].notes) ? leads[0].notes : [];
+          if (request.method !== "POST" && !notes.some((entry) => entry?.id === noteId))
+            return json({ error: "Note not found." }, 404);
+          changes = { notes: request.method === "POST"
+            ? [...notes, { id: crypto.randomUUID(), text: note.trim(), created_at: new Date().toISOString(), created_by: session.user.id }]
+            : request.method === "PATCH"
+              ? notes.map((entry) => entry?.id === noteId ? { ...entry, text: note.trim(), updated_at: new Date().toISOString() } : entry)
+              : notes.filter((entry) => entry?.id !== noteId) };
+        }
+        await supabaseDatabase(env, leadPath, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(changes) });
+        return withCookies(json(changes), session.cookies);
       }
 
       if (

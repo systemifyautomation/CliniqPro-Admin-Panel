@@ -8,6 +8,9 @@ import TemplatePanel from "./components/TemplatePanel";
 import ImportRecordsPanel from "./components/ImportRecordsPanel";
 import RoutePlannerPanel from "./components/RoutePlannerPanel";
 import CopywritingPanel from "./components/CopywritingPanel";
+import FilterPanel from "./components/FilterPanel";
+import SortingPanel from "./components/SortingPanel";
+import AppointmentRequestsPanel from "./components/AppointmentRequestsPanel";
 import { scrapeCountries, scrapeLocations } from "./data/scrapeLocations";
 const defaultStageNames = [
   "To contact",
@@ -15,6 +18,20 @@ const defaultStageNames = [
   "Replied",
   "Demo",
   "Client",
+];
+const prospectSortOptions = [
+  { value: "name_asc", label: "Name: A to Z", summary: "Name A–Z" },
+  { value: "name_desc", label: "Name: Z to A", summary: "Name Z–A" },
+  { value: "newest", label: "Created: newest first", summary: "Newest first" },
+  { value: "oldest", label: "Created: oldest first", summary: "Oldest first" },
+  { value: "city_asc", label: "City: A to Z", summary: "City A–Z" },
+  { value: "city_desc", label: "City: Z to A", summary: "City Z–A" },
+];
+const leadSortOptions = [
+  { value: "newest", label: "Received: newest first", summary: "Newest first" },
+  { value: "oldest", label: "Received: oldest first", summary: "Oldest first" },
+  { value: "name_asc", label: "Name: A to Z", summary: "Name A–Z" },
+  { value: "name_desc", label: "Name: Z to A", summary: "Name Z–A" },
 ];
 const prospectImportFields = [
   [
@@ -42,10 +59,12 @@ const prospectImportFields = [
 const leadImportFields = [
   ["name", "Name", ["name", "fullname", "firstname", "contactname"]],
   ["email", "Email", ["email", "emailaddress"]],
-  ["phone", "Phone", ["phone", "telephone", "phonenumber", "mobile"]],
-  ["whatsapp", "WhatsApp", ["whatsapp", "whatsappnumber"]],
+  ["phone_number", "Phone", ["phone", "telephone", "phonenumber", "mobile", "whatsapp", "whatsappnumber"]],
+  ["specialty", "Specialty", ["specialty", "speciality"]],
+  ["practice_status", "Practice status", ["practicestatus"]],
   ["message", "Message", ["message", "enquiry", "inquiry", "notes"]],
   ["form_url", "Form URL", ["formurl", "sourceurl", "url"]],
+  ["form_label", "Form label", ["formlabel", "formname"]],
   ["platform", "Platform", ["platform", "source"]],
   [
     "received_at",
@@ -61,6 +80,7 @@ const navigation = [
     icon: "prospects",
   },
   { id: "leads", label: "Leads", path: "/leads", icon: "leads" },
+  { id: "rdv", label: "RDV", path: "/rdv", icon: "rdv" },
   { id: "clients", label: "Clients", path: "/clients", icon: "clients" },
   { id: "scrapes", label: "Scrapes", path: "/scrapes", icon: "scrapes" },
   { id: "copywriting", label: "Copywriting", path: "/copywriting", icon: "copywriting" },
@@ -225,15 +245,9 @@ function reviewsFor(place) {
   );
 }
 function leadLabel(lead) {
-  const payload =
-    lead?.form_payload &&
-    typeof lead.form_payload === "object" &&
-    !Array.isArray(lead.form_payload)
-      ? lead.form_payload
-      : {};
   return value(
-    payload,
-    ["name", "full_name", "first_name", "email", "phone", "whatsapp"],
+    lead || {},
+    ["name"],
     "Untitled lead",
   );
 }
@@ -316,6 +330,7 @@ function ProspectNotesDrawer({
   onClose,
   saving,
   status,
+  subject = "prospect",
 }) {
   const notes = Array.isArray(prospect?.notes) ? prospect.notes : [];
   const [editingNoteId, setEditingNoteId] = useState("");
@@ -341,11 +356,11 @@ function ProspectNotesDrawer({
       <aside
         className={`prospect-notes-drawer${open ? " is-open" : ""}`}
         aria-hidden={!open}
-        aria-label="Prospect notes"
+        aria-label={`${subject} notes`}
       >
         <header>
           <div>
-            <span className="crm-kicker">PROSPECT NOTES</span>
+            <span className="crm-kicker">{subject.toUpperCase()} NOTES</span>
             <h2>{prospect?.name || "Notes"}</h2>
           </div>
           <SecondaryTextButton type="button" onClick={onClose}>
@@ -406,7 +421,7 @@ function ProspectNotesDrawer({
               onChange={(event) => onDraftChange(event.target.value)}
               maxLength="5000"
               rows="5"
-              placeholder="Write a note about this prospect…"
+              placeholder={`Write a note about this ${subject}…`}
             />
           </label>
           <PrimaryTextButton type="submit" disabled={saving || !draft.trim()}>
@@ -452,23 +467,42 @@ function ProspectEditDrawer({ open, prospect, onClose, onSave, saving, status })
       </form>
     </aside></>;
 }
-function IntakeLeadsPanel({ whatsappTemplate }) {
+function IntakeLeadsPanel({ whatsappTemplate, stages }) {
   const [leads, setLeads] = useState([]);
   const [selectedId, setSelectedId] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [receivedAfter, setReceivedAfter] = useState("");
+  const [receivedBefore, setReceivedBefore] = useState("");
+  const [sort, setSort] = useState("newest");
   const [message, setMessage] = useState("Loading intake leads…");
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [actionStatus, setActionStatus] = useState("");
   const pageSize = 25;
   useEffect(() => {
+    const timeout = window.setTimeout(() => setDebouncedQuery(query), 300);
+    return () => window.clearTimeout(timeout);
+  }, [query]);
+  useEffect(() => {
+    const controller = new AbortController();
     const params = new URLSearchParams({
       page: String(page),
       pageSize: String(pageSize),
-      q: query,
+      q: debouncedQuery,
+      sort,
     });
+    if (statusFilter) params.set("stageId", statusFilter);
+    if (receivedAfter) params.set("receivedAfter", receivedAfter);
+    if (receivedBefore) params.set("receivedBefore", receivedBefore);
     fetch(`/__directory-admin/intake-leads?${params}`, {
       headers: { Accept: "application/json" },
       cache: "no-store",
+      signal: controller.signal,
     })
       .then(async (response) => {
         const body = await response.json();
@@ -491,29 +525,41 @@ function IntakeLeadsPanel({ whatsappTemplate }) {
             : "No intake leads yet.",
         );
       })
-      .catch((error) =>
-        setMessage(error.message || "Could not load intake leads."),
-      );
-  }, [page, query]);
+      .catch((error) => {
+        if (error.name !== "AbortError") setMessage(error.message || "Could not load intake leads.");
+      });
+    return () => controller.abort();
+  }, [page, debouncedQuery, statusFilter, receivedAfter, receivedBefore, sort]);
   const selected = leads.find((lead) => lead.id === selectedId);
-  const payload =
-    selected?.form_payload &&
-    typeof selected.form_payload === "object" &&
-    !Array.isArray(selected.form_payload)
-      ? selected.form_payload
+  const extraFields =
+    selected?.other_fields &&
+    typeof selected.other_fields === "object" &&
+    !Array.isArray(selected.other_fields)
+      ? selected.other_fields
       : {};
-  const leadPhone = value(payload, [
-    "whatsapp",
-    "whatsapp_number",
-    "phone",
-    "phone_number",
-    "mobile",
-    "mobile_phone",
-  ]);
   const leadWhatsappHref = whatsappHref(
-    leadPhone,
+    selected?.phone_number,
     applyWhatsappTemplate(whatsappTemplate, leadLabel(selected)),
   );
+  async function updateLead(path, method, data) {
+    if (!selected || saving) return false;
+    const leadId = selected.id;
+    setSaving(true);
+    setActionStatus("");
+    try {
+      const response = await fetch(`/__directory-admin/intake-leads/${path}`, {
+        method, headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ leadId, ...data }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not update the lead.");
+      setLeads((current) => current.map((lead) => lead.id === leadId ? { ...lead, ...body } : lead));
+      return true;
+    } catch (error) {
+      setActionStatus(error.message || "Could not update the lead.");
+      return false;
+    } finally { setSaving(false); }
+  }
   async function importLeads(records) {
     const response = await fetch("/__directory-admin/intake-leads/import", {
       method: "POST",
@@ -543,35 +589,32 @@ function IntakeLeadsPanel({ whatsappTemplate }) {
       <p className="crm-load-state" role="status">
         {message}
       </p>
+      <div className="prospect-controls">
+        <FilterPanel entity="leads" activeCount={[query, statusFilter, receivedAfter, receivedBefore].filter(Boolean).length}>
+          <label>Search<input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Name, contact, form, or platform" /></label>
+          <label>Status<select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}><option value="">All statuses</option>{stages.map((stage) => <option value={stage.id} key={stage.id}>{stage.name}</option>)}</select></label>
+          <label>Received after<input type="date" value={receivedAfter} onChange={(event) => { setReceivedAfter(event.target.value); setPage(1); }} /></label>
+          <label>Received before<input type="date" value={receivedBefore} onChange={(event) => { setReceivedBefore(event.target.value); setPage(1); }} /></label>
+        </FilterPanel>
+        <SortingPanel entity="leads" value={sort} options={leadSortOptions} onChange={(next) => { setSort(next); setPage(1); }} />
+      </div>
       <section className="crm-workspace leads-workspace">
         <aside>
-          <div className="prospect-filters">
-            <label>
-              Search leads
-              <input
-                value={query}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setPage(1);
-                }}
-                placeholder="Form link or platform"
-              />
-            </label>
-          </div>
           <div className="crm-practice-list">
             {leads.map((lead) => (
               <button
                 type="button"
                 key={lead.id}
                 className={lead.id === selected?.id ? "active" : ""}
-                onClick={() => setSelectedId(lead.id)}
+                onClick={() => { setSelectedId(lead.id); setNotesOpen(false); setNoteDraft(""); setActionStatus(""); }}
               >
                 <strong>{leadLabel(lead)}</strong>
                 <span>
                   {lead.platform} ·{" "}
                   {new Date(lead.received_at).toLocaleDateString()}
                 </span>
-                <em>{lead.form_url}</em>
+                <em>{lead.form_label || lead.form_url}</em>
+                <StageProgress stages={stages} stageStates={lead.stage_states || {}} />
               </button>
             ))}
           </div>
@@ -603,7 +646,10 @@ function IntakeLeadsPanel({ whatsappTemplate }) {
           {selected ? (
             <>
               <h2>{leadLabel(selected)}</h2>
+              <StagePicker stages={stages} stageStates={selected.stage_states || {}} disabled={saving} onChange={(stageId) => updateLead("stage", "POST", { stageId })} />
+              {actionStatus && !notesOpen && <p role="status">{actionStatus}</p>}
               <div className="crm-detail-actions">
+                <SecondaryTextButton type="button" onClick={() => { setActionStatus(""); setNotesOpen(true); }}>Notes ({selected.notes?.length || 0})</SecondaryTextButton>
                 {leadWhatsappHref && (
                   <PrimaryTextButton
                     href={leadWhatsappHref}
@@ -613,15 +659,12 @@ function IntakeLeadsPanel({ whatsappTemplate }) {
                     Open WhatsApp chat
                   </PrimaryTextButton>
                 )}
-                <SecondaryTextButton
-                  href={selected.form_url}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open submitted form
-                </SecondaryTextButton>
               </div>
               <dl className="crm-detail-grid">
+                {[ ["Name", selected.name], ["Phone", selected.phone_number], ["Email", selected.email], ["Specialty", selected.specialty], ["Practice status", selected.practice_status], ["Form label", selected.form_label] ].map(([label, entry]) => {
+                  const href = label === "Phone" ? phoneHref(entry) : label === "Email" && typeof entry === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entry.trim()) ? `mailto:${encodeURIComponent(entry.trim())}` : "";
+                  return <div className="crm-detail-field" key={label}><dt>{label}</dt><dd>{href ? <a href={href}>{leadValue(entry)}</a> : leadValue(entry)}</dd></div>;
+                })}
                 <div className="crm-detail-field">
                   <dt>Platform</dt>
                   <dd>{selected.platform}</dd>
@@ -632,10 +675,10 @@ function IntakeLeadsPanel({ whatsappTemplate }) {
                 </div>
               </dl>
               <section className="lead-payload">
-                <h3>Form submission</h3>
+                <h3>Other fields</h3>
                 <dl>
-                  {Object.entries(payload).length ? (
-                    Object.entries(payload).map(([key, entry]) => (
+                  {Object.entries(extraFields).length ? (
+                    Object.entries(extraFields).map(([key, entry]) => (
                       <div className="crm-detail-field" key={key}>
                         <dt>{labelForKey(key)}</dt>
                         <dd
@@ -650,10 +693,14 @@ function IntakeLeadsPanel({ whatsappTemplate }) {
                       </div>
                     ))
                   ) : (
-                    <p>No form fields were provided.</p>
+                    <p>No other fields were provided.</p>
                   )}
                 </dl>
               </section>
+              <ProspectNotesDrawer subject="lead" open={notesOpen} prospect={{ ...selected, name: leadLabel(selected) }} draft={noteDraft} onDraftChange={setNoteDraft} onClose={() => setNotesOpen(false)} saving={saving} status={actionStatus}
+                onAdd={async (event) => { event.preventDefault(); if (await updateLead("notes", "POST", { note: noteDraft })) setNoteDraft(""); }}
+                onEdit={async (noteId, note, done) => { if (await updateLead("notes", "PATCH", { noteId, note })) done(); }}
+                onDelete={(noteId) => updateLead("notes", "DELETE", { noteId })} />
             </>
           ) : (
             <p>No lead selected.</p>
@@ -1019,8 +1066,9 @@ function ScrapePanel() {
   );
 }
 function Panel({ section, practices, whatsappTemplate, stages }) {
+  if (section === "rdv") return <AppointmentRequestsPanel />;
   if (section === "leads")
-    return <IntakeLeadsPanel whatsappTemplate={whatsappTemplate} />;
+    return <IntakeLeadsPanel whatsappTemplate={whatsappTemplate} stages={stages} />;
   if (section === "clients")
     return (
       <section className="workspace-panel">
@@ -1791,12 +1839,7 @@ export default function Workspace({ user, onSignOut }) {
             {message}
           </p>
           <div className="prospect-controls">
-          <details className="prospect-control-panel">
-            <summary>
-              <span>Filters</span>
-              <small>{[query, statusFilter, createdAfter, createdBefore, cityFilter].filter(Boolean).length + selectedCategories.length ? `${[query, statusFilter, createdAfter, createdBefore, cityFilter].filter(Boolean).length + selectedCategories.length} active` : "All prospects"}</small>
-            </summary>
-          <section className="prospect-filters" aria-label="Filter prospects">
+          <FilterPanel entity="prospects" activeCount={[query, statusFilter, createdAfter, createdBefore, cityFilter].filter(Boolean).length + selectedCategories.length}>
             <label>
               Search
               <input
@@ -1914,33 +1957,8 @@ export default function Workspace({ user, onSignOut }) {
                 </div>
               </details>
             </div>
-          </section>
-          </details>
-          <details className="prospect-control-panel">
-            <summary>
-              <span>Sorting</span>
-              <small>{({ name_asc: "Name A–Z", name_desc: "Name Z–A", newest: "Newest first", oldest: "Oldest first", city_asc: "City A–Z", city_desc: "City Z–A" })[sort]}</small>
-            </summary>
-            <section className="prospect-sorting" aria-label="Sort prospects">
-              <label>
-                Sort by
-                <select
-                  value={sort}
-                  onChange={(event) => {
-                    setSort(event.target.value);
-                    setPage(1);
-                  }}
-                >
-                  <option value="name_asc">Name: A to Z</option>
-                  <option value="name_desc">Name: Z to A</option>
-                  <option value="newest">Created: newest first</option>
-                  <option value="oldest">Created: oldest first</option>
-                  <option value="city_asc">City: A to Z</option>
-                  <option value="city_desc">City: Z to A</option>
-                </select>
-              </label>
-            </section>
-          </details>
+          </FilterPanel>
+          <SortingPanel entity="prospects" value={sort} options={prospectSortOptions} onChange={(next) => { setSort(next); setPage(1); }} />
           </div>
           <section className="crm-workspace">
             <aside>
