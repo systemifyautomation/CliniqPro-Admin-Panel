@@ -18,7 +18,7 @@ function rememberEmail(value) { const email = value.trim().toLowerCase(); if (!e
     return; document.cookie = `${LAST_EMAIL_COOKIE}=${encodeURIComponent(email)}; Max-Age=15552000; Path=/; SameSite=Lax${window.location.protocol === "https:" ? "; Secure" : ""}`; }
 function replaceRoute(path) { if (window.location.pathname !== path)
     window.history.replaceState(null, "", path); }
-function workspacePath(path) { return ["/prospects", "/leads", "/clients", "/scrapes", "/scripts", "/email-templates", "/whatsapp-templates", "/settings"].includes(path) ? path : "/prospects"; }
+function workspacePath(path) { return /^\/(prospects|leads)\/[^/]+\/?$/.test(path) || ["/prospects", "/leads", "/rdv", "/clients", "/scrapes", "/scripts", "/copywriting", "/routes", "/email-templates", "/whatsapp-templates", "/settings"].includes(path) ? path : "/prospects"; }
 function forwardMagicLinkQuery() { const url = new URL(window.location.href); const tokenHash = url.searchParams.get("token_hash"); if (!tokenHash)
     return false; const callback = new URL("/__directory-admin/auth/confirm", url.origin); callback.searchParams.set("token_hash", tokenHash); callback.searchParams.set("type", url.searchParams.get("type") || "email"); window.location.replace(callback); return true; }
 function consumeSignInSignal() { const url = new URL(window.location.href); if (url.searchParams.get("signed_in") !== "1")

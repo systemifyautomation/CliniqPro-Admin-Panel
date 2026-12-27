@@ -11,6 +11,8 @@ import CopywritingPanel from "./components/CopywritingPanel";
 import FilterPanel from "./components/FilterPanel";
 import SortingPanel from "./components/SortingPanel";
 import AppointmentRequestsPanel from "./components/AppointmentRequestsPanel";
+import LeadEditDrawer from "./components/LeadEditDrawer";
+import ProfileAnalyticsPanel from "./components/ProfileAnalyticsPanel";
 import { scrapeCountries, scrapeLocations } from "./data/scrapeLocations";
 const defaultStageNames = [
   "To contact",
@@ -150,7 +152,13 @@ const readStages = (key) => {
 function sectionForPath(pathname) {
   if (pathname === "/scripts") return "scrapes";
   if (/^\/prospects\/[^/]+\/?$/.test(pathname)) return "prospects";
+  if (/^\/leads\/[^/]+\/?$/.test(pathname)) return "leads";
   return navigation.find((item) => item.path === pathname)?.id || "prospects";
+}
+function leadIdForPath(pathname) {
+  const match = /^\/leads\/([^/]+)\/?$/.exec(pathname);
+  if (!match) return "";
+  try { return decodeURIComponent(match[1]); } catch { return ""; }
 }
 function prospectIdForPath(pathname) {
   const match = /^\/prospects\/([^/]+)\/?$/.exec(pathname);
@@ -235,13 +243,6 @@ function applyWhatsappTemplate(template, name) {
   return (template || "Hello {{name}},").replace(
     /{{\s*(name|nom|first_name)\s*}}/gi,
     name || "there",
-  );
-}
-function reviewsFor(place) {
-  return (
-    ["reviews", "google_reviews", "review_data"]
-      .map((key) => place?.[key])
-      .find(Array.isArray) || []
   );
 }
 function leadLabel(lead) {
@@ -469,7 +470,11 @@ function ProspectEditDrawer({ open, prospect, onClose, onSave, saving, status })
 }
 function IntakeLeadsPanel({ whatsappTemplate, stages }) {
   const [leads, setLeads] = useState([]);
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(() => leadIdForPath(window.location.pathname));
+  const routeLeadId = useRef(leadIdForPath(window.location.pathname));
+  const filterVersion = useRef(0);
+  const [linkedLead, setLinkedLead] = useState(null);
+  const [linkedLeadState, setLinkedLeadState] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [query, setQuery] = useState("");
@@ -483,13 +488,43 @@ function IntakeLeadsPanel({ whatsappTemplate, stages }) {
   const [noteDraft, setNoteDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [actionStatus, setActionStatus] = useState("");
+  const [editOpen, setEditOpen] = useState(false);
+  const [editStatus, setEditStatus] = useState("");
+  const [listVersion, setListVersion] = useState(0);
   const pageSize = 25;
+  const selectLead = (id, replace = false) => {
+    routeLeadId.current = id;
+    setSelectedId(id);
+    setNotesOpen(false);
+    setEditOpen(false);
+    setNoteDraft("");
+    setActionStatus("");
+    const path = id ? `/leads/${encodeURIComponent(id)}` : "/leads";
+    if (window.location.pathname !== path) window.history[replace ? "replaceState" : "pushState"](null, "", path);
+  };
+  const resetLeadSelection = () => { routeLeadId.current = ""; filterVersion.current += 1; };
+  useEffect(() => {
+    const onPopState = () => {
+      if (sectionForPath(window.location.pathname) !== "leads") return;
+      const id = leadIdForPath(window.location.pathname);
+      routeLeadId.current = id;
+      setSelectedId(id);
+      setNotesOpen(false);
+      setEditOpen(false);
+      setNoteDraft("");
+      setActionStatus("");
+      if (!id && leads.length) selectLead(leads[0].id, true);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [leads]);
   useEffect(() => {
     const timeout = window.setTimeout(() => setDebouncedQuery(query), 300);
     return () => window.clearTimeout(timeout);
   }, [query]);
   useEffect(() => {
     const controller = new AbortController();
+    const requestVersion = filterVersion.current;
     const params = new URLSearchParams({
       page: String(page),
       pageSize: String(pageSize),
@@ -511,14 +546,11 @@ function IntakeLeadsPanel({ whatsappTemplate, stages }) {
         return body;
       })
       .then((body) => {
+        if (requestVersion !== filterVersion.current) return;
         setLeads(body.leads);
         setTotal(body.total);
         setPage(body.page);
-        setSelectedId((current) =>
-          body.leads.some((lead) => lead.id === current)
-            ? current
-            : body.leads[0]?.id || "",
-        );
+        if (!routeLeadId.current) selectLead(body.leads[0]?.id || "", true);
         setMessage(
           body.leads.length
             ? `${body.leads.length} lead(s) loaded.`
@@ -526,11 +558,24 @@ function IntakeLeadsPanel({ whatsappTemplate, stages }) {
         );
       })
       .catch((error) => {
-        if (error.name !== "AbortError") setMessage(error.message || "Could not load intake leads.");
+        if (requestVersion === filterVersion.current && error.name !== "AbortError") setMessage(error.message || "Could not load intake leads.");
       });
     return () => controller.abort();
-  }, [page, debouncedQuery, statusFilter, receivedAfter, receivedBefore, sort]);
-  const selected = leads.find((lead) => lead.id === selectedId);
+  }, [page, debouncedQuery, statusFilter, receivedAfter, receivedBefore, sort, listVersion]);
+  useEffect(() => {
+    setLinkedLead(null);
+    setLinkedLeadState("");
+    if (!selectedId || leads.some((lead) => lead.id === selectedId)) return;
+    const controller = new AbortController();
+    setLinkedLeadState("Loading selected lead…");
+    const params = new URLSearchParams({ leadId: selectedId });
+    fetch(`/__directory-admin/intake-leads?${params}`, { headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal })
+      .then(async (response) => { const body = await response.json(); if (!response.ok) throw new Error(body.error || "Could not load the selected lead."); return body; })
+      .then((body) => { setLinkedLead(body.leads[0] || null); setLinkedLeadState(body.leads.length ? "" : "Lead not found in this workspace."); })
+      .catch((error) => { if (error.name !== "AbortError") setLinkedLeadState(error.message || "Could not load the selected lead."); });
+    return () => controller.abort();
+  }, [selectedId, leads]);
+  const selected = leads.find((lead) => lead.id === selectedId) || (linkedLead?.id === selectedId ? linkedLead : null);
   const extraFields =
     selected?.other_fields &&
     typeof selected.other_fields === "object" &&
@@ -553,12 +598,56 @@ function IntakeLeadsPanel({ whatsappTemplate, stages }) {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Could not update the lead.");
-      setLeads((current) => current.map((lead) => lead.id === leadId ? { ...lead, ...body } : lead));
+      setLeads((current) => current.some((lead) => lead.id === leadId) ? current.map((lead) => lead.id === leadId ? { ...lead, ...body } : lead) : current);
+      setLinkedLead((current) => current?.id === leadId ? { ...current, ...body } : current);
       return true;
     } catch (error) {
       setActionStatus(error.message || "Could not update the lead.");
       return false;
     } finally { setSaving(false); }
+  }
+  async function saveLead(changes) {
+    if (!selected || saving) return;
+    const leadId = selected.id;
+    setSaving(true);
+    setEditStatus("");
+    try {
+      const response = await fetch(`/__directory-admin/intake-leads/${encodeURIComponent(leadId)}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ changes }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not update the lead.");
+      setLeads((current) => current.some((lead) => lead.id === leadId) ? current.map((lead) => lead.id === leadId ? body.lead : lead) : current);
+      setLinkedLead((current) => current?.id === leadId ? body.lead : current);
+      setEditOpen(false);
+      setActionStatus("Lead updated.");
+      setListVersion((current) => current + 1);
+    } catch (error) { setEditStatus(error.message || "Could not update the lead."); }
+    finally { setSaving(false); }
+  }
+  async function deleteLead() {
+    if (!selected || saving || !window.confirm(`Delete ${leadLabel(selected)} permanently, including its notes and stage history? This cannot be undone.`)) return;
+    const leadId = selected.id;
+    setSaving(true);
+    setActionStatus("");
+    try {
+      const response = await fetch(`/__directory-admin/intake-leads/${encodeURIComponent(leadId)}`, { method: "DELETE", headers: { Accept: "application/json" } });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not delete the lead.");
+      const remaining = leads.filter((lead) => lead.id !== leadId);
+      setLeads(remaining);
+      setLinkedLead((current) => current?.id === leadId ? null : current);
+      if (routeLeadId.current === leadId) {
+        if (!remaining.length && page > 1 && leads.some((lead) => lead.id === leadId)) {
+          resetLeadSelection();
+          setSelectedId("");
+          setPage((current) => current - 1);
+        } else selectLead(remaining[0]?.id || "", true);
+      }
+      setListVersion((current) => current + 1);
+      setMessage("Lead deleted.");
+    } catch (error) { setActionStatus(error.message || "Could not delete the lead."); }
+    finally { setSaving(false); }
   }
   async function importLeads(records) {
     const response = await fetch("/__directory-admin/intake-leads/import", {
@@ -591,22 +680,30 @@ function IntakeLeadsPanel({ whatsappTemplate, stages }) {
       </p>
       <div className="prospect-controls">
         <FilterPanel entity="leads" activeCount={[query, statusFilter, receivedAfter, receivedBefore].filter(Boolean).length}>
-          <label>Search<input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Name, contact, form, or platform" /></label>
-          <label>Status<select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}><option value="">All statuses</option>{stages.map((stage) => <option value={stage.id} key={stage.id}>{stage.name}</option>)}</select></label>
-          <label>Received after<input type="date" value={receivedAfter} onChange={(event) => { setReceivedAfter(event.target.value); setPage(1); }} /></label>
-          <label>Received before<input type="date" value={receivedBefore} onChange={(event) => { setReceivedBefore(event.target.value); setPage(1); }} /></label>
+          <label>Search<input value={query} onChange={(event) => { resetLeadSelection(); setQuery(event.target.value); setPage(1); }} placeholder="Name, contact, form, or platform" /></label>
+          <label>Status<select value={statusFilter} onChange={(event) => { resetLeadSelection(); setStatusFilter(event.target.value); setPage(1); }}><option value="">All statuses</option>{stages.map((stage) => <option value={stage.id} key={stage.id}>{stage.name}</option>)}</select></label>
+          <label>Received after<input type="date" value={receivedAfter} onChange={(event) => { resetLeadSelection(); setReceivedAfter(event.target.value); setPage(1); }} /></label>
+          <label>Received before<input type="date" value={receivedBefore} onChange={(event) => { resetLeadSelection(); setReceivedBefore(event.target.value); setPage(1); }} /></label>
         </FilterPanel>
-        <SortingPanel entity="leads" value={sort} options={leadSortOptions} onChange={(next) => { setSort(next); setPage(1); }} />
+        <SortingPanel entity="leads" value={sort} options={leadSortOptions} onChange={(next) => { resetLeadSelection(); setSort(next); setPage(1); }} />
       </div>
       <section className="crm-workspace leads-workspace">
         <aside>
           <div className="crm-practice-list">
+            {linkedLead && !leads.some((lead) => lead.id === linkedLead.id) && (
+              <button type="button" className="active" onClick={() => selectLead(linkedLead.id)}>
+                <strong>{leadLabel(linkedLead)}</strong>
+                <span>Selected lead · {new Date(linkedLead.received_at).toLocaleDateString()}</span>
+                <em>{linkedLead.form_label || linkedLead.form_url}</em>
+                <StageProgress stages={stages} stageStates={linkedLead.stage_states || {}} />
+              </button>
+            )}
             {leads.map((lead) => (
               <button
                 type="button"
                 key={lead.id}
                 className={lead.id === selected?.id ? "active" : ""}
-                onClick={() => { setSelectedId(lead.id); setNotesOpen(false); setNoteDraft(""); setActionStatus(""); }}
+                onClick={() => selectLead(lead.id)}
               >
                 <strong>{leadLabel(lead)}</strong>
                 <span>
@@ -628,14 +725,14 @@ function IntakeLeadsPanel({ whatsappTemplate, stages }) {
               <SecondaryTextButton
                 type="button"
                 disabled={page === 1}
-                onClick={() => setPage((current) => current - 1)}
+                onClick={() => { resetLeadSelection(); setPage((current) => current - 1); }}
               >
                 Previous
               </SecondaryTextButton>
               <SecondaryTextButton
                 type="button"
                 disabled={page * pageSize >= total}
-                onClick={() => setPage((current) => current + 1)}
+                onClick={() => { resetLeadSelection(); setPage((current) => current + 1); }}
               >
                 Next
               </SecondaryTextButton>
@@ -649,6 +746,7 @@ function IntakeLeadsPanel({ whatsappTemplate, stages }) {
               <StagePicker stages={stages} stageStates={selected.stage_states || {}} disabled={saving} onChange={(stageId) => updateLead("stage", "POST", { stageId })} />
               {actionStatus && !notesOpen && <p role="status">{actionStatus}</p>}
               <div className="crm-detail-actions">
+                <SecondaryTextButton type="button" disabled={saving} onClick={() => { setEditStatus(""); setEditOpen(true); }}>Edit lead</SecondaryTextButton>
                 <SecondaryTextButton type="button" onClick={() => { setActionStatus(""); setNotesOpen(true); }}>Notes ({selected.notes?.length || 0})</SecondaryTextButton>
                 {leadWhatsappHref && (
                   <PrimaryTextButton
@@ -659,6 +757,7 @@ function IntakeLeadsPanel({ whatsappTemplate, stages }) {
                     Open WhatsApp chat
                   </PrimaryTextButton>
                 )}
+                <SecondaryTextButton type="button" className="prospect-delete-action" disabled={saving} onClick={deleteLead}>Delete lead</SecondaryTextButton>
               </div>
               <dl className="crm-detail-grid">
                 {[ ["Name", selected.name], ["Phone", selected.phone_number], ["Email", selected.email], ["Specialty", selected.specialty], ["Practice status", selected.practice_status], ["Form label", selected.form_label] ].map(([label, entry]) => {
@@ -701,9 +800,10 @@ function IntakeLeadsPanel({ whatsappTemplate, stages }) {
                 onAdd={async (event) => { event.preventDefault(); if (await updateLead("notes", "POST", { note: noteDraft })) setNoteDraft(""); }}
                 onEdit={async (noteId, note, done) => { if (await updateLead("notes", "PATCH", { noteId, note })) done(); }}
                 onDelete={(noteId) => updateLead("notes", "DELETE", { noteId })} />
+              {editOpen && <LeadEditDrawer key={selected.id} lead={selected} onClose={() => setEditOpen(false)} onSave={saveLead} saving={saving} status={editStatus} />}
             </>
           ) : (
-            <p>No lead selected.</p>
+            <p>{linkedLeadState || "No lead selected."}</p>
           )}
         </section>
       </section>
@@ -1065,10 +1165,10 @@ function ScrapePanel() {
     </section>
   );
 }
-function Panel({ section, practices, whatsappTemplate, stages }) {
+function Panel({ section, practices, whatsappTemplate, stages, leadsNavigationKey }) {
   if (section === "rdv") return <AppointmentRequestsPanel />;
   if (section === "leads")
-    return <IntakeLeadsPanel whatsappTemplate={whatsappTemplate} stages={stages} />;
+    return <IntakeLeadsPanel key={leadsNavigationKey} whatsappTemplate={whatsappTemplate} stages={stages} />;
   if (section === "clients")
     return (
       <section className="workspace-panel">
@@ -1115,6 +1215,7 @@ export default function Workspace({ user, onSignOut }) {
   const [section, setSection] = useState(() =>
     sectionForPath(window.location.pathname),
   );
+  const [leadsNavigationKey, setLeadsNavigationKey] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [message, setMessage] = useState("");
@@ -1364,10 +1465,8 @@ export default function Workspace({ user, onSignOut }) {
         applyWhatsappTemplate(whatsappTemplate, selected.name),
       )
     : "";
-  const reviews = selected ? reviewsFor(selected.raw) : [];
   const detail = selected
     ? [
-        ["Address", value(selected.raw, ["address", "full_address"])],
         [
           "Phone",
           phone ? (
@@ -1384,71 +1483,10 @@ export default function Workspace({ user, onSignOut }) {
         ["Email", value(selected.raw, ["email"])],
         ["WhatsApp", value(selected.raw, ["whatsapp_phone", "whatsapp"])],
         ["Website", value(selected.raw, ["website"])],
-        [
-          "Google rating",
-          value(selected.raw, ["google_rating", "totalScore", "rating"]),
-        ],
-        [
-          "Review count",
-          value(selected.raw, [
-            "reviewsCount",
-            "reviews_count",
-            "review_count",
-          ]),
-        ],
         ["Hours", value(selected.raw, ["hours"])],
         ["Services", value(selected.raw, ["services"])],
         ["Languages", value(selected.raw, ["languages"])],
         ["Last verified", value(selected.raw, ["last_verified", "scrapedAt"])],
-        [
-          "Reviews",
-          reviews.length ? (
-            <div className="crm-review-list">
-              {reviews.map((review, index) => (
-                <article
-                  key={`${value(review, ["id", "reviewId"], "review")}-${index}`}
-                >
-                  <header>
-                    <strong>
-                      {value(
-                        review,
-                        ["name", "reviewer", "author"],
-                        "Anonymous",
-                      )}
-                    </strong>
-                    {value(review, ["rating", "stars", "score"]) && (
-                      <span>
-                        {value(review, ["rating", "stars", "score"])}/5
-                      </span>
-                    )}
-                  </header>
-                  {value(review, ["text", "review", "comment", "snippet"]) && (
-                    <p>
-                      {value(review, ["text", "review", "comment", "snippet"])}
-                    </p>
-                  )}
-                  {value(review, [
-                    "date",
-                    "publishedAt",
-                    "published_at",
-                    "relative_date_description",
-                  ]) && (
-                    <small>
-                      {value(review, [
-                        "date",
-                        "publishedAt",
-                        "published_at",
-                        "relative_date_description",
-                      ])}
-                    </small>
-                  )}
-                </article>
-              ))}
-            </div>
-          ) : (
-            ""
-          ),
-        ],
       ]
     : [];
   function navigate(item, event) {
@@ -1466,6 +1504,7 @@ export default function Workspace({ user, onSignOut }) {
     }
     if (window.location.pathname !== item.path)
       window.history.pushState(null, "", item.path);
+    if (item.id === "leads") setLeadsNavigationKey((current) => current + 1);
     setSection(item.id);
     setRouteProspectId(item.id === "prospects" ? "" : prospectIdForPath(item.path));
     setIsDirectProspectRoute(false);
@@ -2113,6 +2152,7 @@ export default function Workspace({ user, onSignOut }) {
                       Delete prospect
                     </SecondaryTextButton>
                   </div>
+                  <ProfileAnalyticsPanel key={selected.id} prospectId={selected.id} profileUrl={selected.raw.cliniqpro_url} />
                   <dl className="crm-detail-grid">
                     {detail
                       .filter(([, item]) => item)
@@ -2238,6 +2278,7 @@ export default function Workspace({ user, onSignOut }) {
             practices={items}
             whatsappTemplate={whatsappTemplate}
             stages={stages}
+            leadsNavigationKey={leadsNavigationKey}
           />
         ) : (
           <>

@@ -1103,6 +1103,9 @@ async function supabaseAppointmentRequests(env, requestUrl, teamId) {
   return { requests: Array.isArray(records) ? records : [], total: Number.isFinite(total) ? total : 0, page, pageSize };
 }
 async function supabaseIntakeLeads(env, requestUrl, teamId) {
+  const leadId = requestUrl.searchParams.get("leadId") || "";
+  if (leadId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(leadId))
+    throw new Error("The lead identifier is invalid.");
   const page = queryNumber(requestUrl.searchParams.get("page"), 1, 100000);
   const pageSize = queryNumber(
     requestUrl.searchParams.get("pageSize"),
@@ -1115,9 +1118,10 @@ async function supabaseIntakeLeads(env, requestUrl, teamId) {
     select: "id,name,phone_number,email,specialty,practice_status,other_fields,form_label,form_url,platform,received_at,created_at,stage_states,notes",
     order: sortOrders[sort] || sortOrders.newest,
     limit: String(pageSize),
-    offset: String((page - 1) * pageSize),
+    offset: String(leadId ? 0 : (page - 1) * pageSize),
     team_id: `eq.${teamId}`,
   });
+  if (leadId) params.set("id", `eq.${leadId}`);
   const query = searchTerm(requestUrl.searchParams.get("q"));
   if (query)
     params.set("or", `(name.ilike.*${query}*,email.ilike.*${query}*,phone_number.ilike.*${query}*,form_label.ilike.*${query}*,form_url.ilike.*${query}*,platform.ilike.*${query}*)`);
@@ -2533,6 +2537,28 @@ export default {
         return withCookies(json(await supabaseAppointmentRequests(env, url, teamId)), session.cookies);
       }
 
+      if (path === "/__directory-admin/prospect-profile-kpis" && request.method === "GET") {
+        const prospectId = url.searchParams.get("prospectId") || "";
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(prospectId)) return json({ error: "Provide a valid prospect." }, 400);
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const teamId = memberships.some((membership) => membership.team_id === profile?.active_team_id)
+          ? profile.active_team_id : memberships[0]?.team_id;
+        if (!teamId) return json({ error: "No active workspace is available." }, 403);
+        const prospects = await supabaseDatabase(env, `/${prospectTable(env)}?select=id,cliniqpro_url&id=eq.${encodeURIComponent(prospectId)}&team_id=eq.${encodeURIComponent(teamId)}&limit=1`);
+        if (!prospects.length) return withCookies(json({ error: "Prospect not found in the active workspace." }, 404), session.cookies);
+        let profilePath = "";
+        try {
+          const profileUrl = new URL(prospects[0].cliniqpro_url);
+          if (["http:", "https:"].includes(profileUrl.protocol) && ["cliniqpro.ma", "www.cliniqpro.ma"].includes(profileUrl.hostname.toLowerCase()))
+            profilePath = decodeURIComponent(profileUrl.pathname).replace(/^\/+|\/+$/g, "");
+        } catch { /* No valid public profile has been linked yet. */ }
+        if (!profilePath || profilePath.length > 512) return withCookies(json({ linked: false }), session.cookies);
+        const metrics = await supabaseDatabase(env, "/rpc/practice_profile_kpis", { method: "POST", body: JSON.stringify({ profile_path: profilePath }) });
+        if (!metrics || typeof metrics !== "object" || Array.isArray(metrics)) throw new Error("Profile analytics is temporarily unavailable.");
+        return withCookies(json({ linked: true, metrics }), session.cookies);
+      }
+
       if (
         path === "/__directory-admin/intake-leads" &&
         request.method === "GET"
@@ -2558,6 +2584,47 @@ export default {
           json(await supabaseIntakeLeads(env, url, activeTeamId)),
           session.cookies,
         );
+      }
+
+      const intakeLeadMatch = path.match(/^\/__directory-admin\/intake-leads\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
+      if (intakeLeadMatch && ["PATCH", "DELETE"].includes(request.method)) {
+        if (!requestIsSameOrigin(request)) return json({ error: "Request origin is not allowed." }, 403);
+        const memberships = await ensureWorkspace(env, session.user);
+        const profile = await profileFor(env, session.user.id);
+        const teamId = memberships.some((membership) => membership.team_id === profile?.active_team_id)
+          ? profile.active_team_id : memberships[0]?.team_id;
+        if (!teamId) return json({ error: "No active workspace is available." }, 403);
+        const leadPath = `/intake_leads?id=eq.${encodeURIComponent(intakeLeadMatch[1])}&team_id=eq.${encodeURIComponent(teamId)}`;
+        let changes;
+        if (request.method === "PATCH") {
+          ({ changes } = await payload(request));
+          const allowed = new Set(["name", "phone_number", "email", "specialty", "practice_status", "form_label", "form_url", "platform", "other_fields"]);
+          if (!changes || typeof changes !== "object" || Array.isArray(changes) || !Object.keys(changes).length || JSON.stringify(changes).length > 100000 || Object.keys(changes).some((field) => !allowed.has(field)))
+            return json({ error: "Provide valid lead details." }, 400);
+          const nullable = new Set(["name", "phone_number", "email", "specialty", "practice_status", "form_label"]);
+          for (const [field, value] of Object.entries(changes)) {
+            if (field === "other_fields") {
+              if (!value || typeof value !== "object" || Array.isArray(value)) return json({ error: "Other fields must be a JSON object." }, 400);
+            } else if ((value === null && !nullable.has(field)) || (value !== null && (typeof value !== "string" || value.length > (field === "form_url" ? 2048 : field === "platform" ? 100 : 10000)))) {
+              return json({ error: "Provide valid lead details." }, 400);
+            } else if (typeof value === "string") {
+              changes[field] = value.trim();
+              if (nullable.has(field) && !changes[field]) changes[field] = null;
+            }
+          }
+          if (Object.hasOwn(changes, "form_url")) {
+            try { if (!["http:", "https:"].includes(new URL(changes.form_url).protocol)) throw new Error(); }
+            catch { return json({ error: "Form URL must be an HTTP or HTTPS URL." }, 400); }
+          }
+          if (Object.hasOwn(changes, "platform") && !changes.platform) return json({ error: "Platform is required." }, 400);
+        }
+        const records = await supabaseDatabase(env, leadPath, {
+          method: request.method,
+          headers: { Prefer: "return=representation" },
+          ...(changes ? { body: JSON.stringify(changes) } : {}),
+        });
+        if (!Array.isArray(records) || !records.length) return withCookies(json({ error: "Lead not found in the active workspace." }, 404), session.cookies);
+        return withCookies(json(request.method === "PATCH" ? { lead: records[0] } : { ok: true }), session.cookies);
       }
 
       if (
