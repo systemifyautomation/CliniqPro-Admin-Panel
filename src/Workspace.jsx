@@ -6,6 +6,7 @@ import NavigationIcon from "./components/NavigationIcon";
 import SettingsPanel from "./components/SettingsPanel";
 import TemplatePanel from "./components/TemplatePanel";
 import ImportRecordsPanel from "./components/ImportRecordsPanel";
+import ManualRecordPanel from "./components/ManualRecordPanel";
 import RoutePlannerPanel from "./components/RoutePlannerPanel";
 import CopywritingPanel from "./components/CopywritingPanel";
 import FilterPanel from "./components/FilterPanel";
@@ -662,6 +663,7 @@ function IntakeLeadsPanel({ whatsappTemplate, stages }) {
     if (!response.ok) throw new Error(body.error || "Could not import leads.");
     setPage(1);
     setQuery("");
+    setListVersion((current) => current + 1);
     setMessage(`${body.imported} lead(s) imported.`);
     return { ok: true, message: `${body.imported} lead(s) imported.` };
   }
@@ -669,6 +671,7 @@ function IntakeLeadsPanel({ whatsappTemplate, stages }) {
     <>
       <header className="crm-header">
         <h1>Leads</h1>
+        <ManualRecordPanel kind="lead" fields={leadImportFields} onSave={importLeads} />
         <ImportRecordsPanel
           kind="leads"
           fields={leadImportFields}
@@ -1189,6 +1192,7 @@ export default function Workspace({ user, onSignOut }) {
   const stagesKey = `scrapingma-stages-${user.id}`;
   const [stages, setStages] = useState(() => readStages(stagesKey));
   const [items, setItems] = useState([]);
+  const [prospectListVersion, setProspectListVersion] = useState(0);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const pageSize = 25;
@@ -1447,6 +1451,7 @@ export default function Workspace({ user, onSignOut }) {
     selectedCategories,
     routeProspectId,
     isDirectProspectRoute,
+    prospectListVersion,
     stages,
   ]);
   const selected = items.find((item) => item.id === selectedId);
@@ -1801,6 +1806,7 @@ export default function Workspace({ user, onSignOut }) {
       throw new Error(body.error || "Could not import prospects.");
     setPage(1);
     setQuery("");
+    setProspectListVersion((current) => current + 1);
     setMessage(`${body.imported} prospect(s) imported.`);
     return { ok: true, message: `${body.imported} prospect(s) imported.` };
   }
@@ -1872,6 +1878,7 @@ export default function Workspace({ user, onSignOut }) {
         <main className="crm-shell" id="top">
           <header className="crm-header">
             <h1>Prospects</h1>
+            <ManualRecordPanel kind="prospect" fields={prospectImportFields} onSave={importProspects} />
             <ImportRecordsPanel kind="prospects" fields={prospectImportFields} onImport={importProspects} />
           </header>
           <p className="crm-load-state" role="status">
@@ -2284,7 +2291,8 @@ export default function Workspace({ user, onSignOut }) {
           <>
             <header className="crm-header">
               <h1>Prospects</h1>
-              <ImportRecordsPanel kind="prospects" fields={prospectImportFields} onImport={importProspects} />
+              <ManualRecordPanel kind="prospect" fields={prospectImportFields} onSave={importProspects} />
+            <ImportRecordsPanel kind="prospects" fields={prospectImportFields} onImport={importProspects} />
             </header>
             <section className="crm-summary" aria-label="Prospect summary">
               {stages.map((stage) => (
