@@ -746,7 +746,7 @@ function IntakeLeadsPanel({ whatsappTemplate, stages }) {
               <StagePicker stages={stages} stageStates={selected.stage_states || {}} disabled={saving} onChange={(stageId) => updateLead("stage", "POST", { stageId })} />
               {actionStatus && !notesOpen && <p role="status">{actionStatus}</p>}
               <div className="crm-detail-actions">
-                <SecondaryTextButton type="button" disabled={saving} onClick={() => { setEditStatus(""); setEditOpen(true); }}>Edit lead</SecondaryTextButton>
+                <ProspectIconAction name="edit" label="Edit lead" disabled={saving} onClick={() => { setEditStatus(""); setEditOpen(true); }} />
                 <SecondaryTextButton type="button" onClick={() => { setActionStatus(""); setNotesOpen(true); }}>Notes ({selected.notes?.length || 0})</SecondaryTextButton>
                 {leadWhatsappHref && (
                   <PrimaryTextButton

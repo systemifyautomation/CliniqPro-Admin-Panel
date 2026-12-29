@@ -2601,7 +2601,7 @@ export default {
           const allowed = new Set(["name", "phone_number", "email", "specialty", "practice_status", "form_label", "form_url", "platform", "other_fields"]);
           if (!changes || typeof changes !== "object" || Array.isArray(changes) || !Object.keys(changes).length || JSON.stringify(changes).length > 100000 || Object.keys(changes).some((field) => !allowed.has(field)))
             return json({ error: "Provide valid lead details." }, 400);
-          const nullable = new Set(["name", "phone_number", "email", "specialty", "practice_status", "form_label"]);
+          const nullable = new Set(["name", "phone_number", "email", "specialty", "practice_status", "form_label", "form_url", "platform"]);
           for (const [field, value] of Object.entries(changes)) {
             if (field === "other_fields") {
               if (!value || typeof value !== "object" || Array.isArray(value)) return json({ error: "Other fields must be a JSON object." }, 400);
@@ -2612,11 +2612,10 @@ export default {
               if (nullable.has(field) && !changes[field]) changes[field] = null;
             }
           }
-          if (Object.hasOwn(changes, "form_url")) {
+          if (changes.form_url) {
             try { if (!["http:", "https:"].includes(new URL(changes.form_url).protocol)) throw new Error(); }
             catch { return json({ error: "Form URL must be an HTTP or HTTPS URL." }, 400); }
           }
-          if (Object.hasOwn(changes, "platform") && !changes.platform) return json({ error: "Platform is required." }, 400);
         }
         const records = await supabaseDatabase(env, leadPath, {
           method: request.method,

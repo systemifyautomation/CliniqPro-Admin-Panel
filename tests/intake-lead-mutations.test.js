@@ -43,6 +43,11 @@ test("lead mutations validate input and stay within the active workspace", async
     assert.equal((await updated.json()).lead.name, "Updated");
     assert.deepEqual(lead.notes, [{ id: "note", text: "Keep" }]);
     assert.deepEqual(lead.stage_states, { stage: true });
+    const cleared = await call(leadId, "PATCH", { changes: { form_url: "", platform: "", name: "" } });
+    assert.equal(cleared.status, 200);
+    assert.equal(lead.form_url, null);
+    assert.equal(lead.platform, null);
+    assert.equal(lead.name, null);
     assert.equal((await call(leadId, "DELETE")).status, 200);
     assert.equal((await call(leadId, "DELETE")).status, 404);
   } finally { globalThis.fetch = originalFetch; }
