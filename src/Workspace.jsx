@@ -998,18 +998,18 @@ function ScrapePanel() {
         </label>
         <label>
           City
-          <select
+          <input
             value={city}
             onChange={(event) => setCity(event.target.value)}
+            list="scrape-city-options"
+            placeholder="Select or enter a city"
             required
-          >
-            <option value="">Select a city</option>
+          />
+          <datalist id="scrape-city-options">
             {cities.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
+              <option key={item} value={item} />
             ))}
-          </select>
+          </datalist>
         </label>
         <label>
           Maximum places
